@@ -90,6 +90,16 @@ Controls (Quest / Touch motion controllers)
   switches off.
 - A notice appears above the main menu when a newer version of the
   mod is available (turn off: Check For Updates under [Updates]).
+- Main menu, research machine menu and Leviathan cargo menu: point
+  the laser and pull the RIGHT TRIGGER. Pointing at a text box (world
+  name, crew search, host password) opens a VR keyboard: point at keys,
+  pull the trigger, then Done. The new-hire contract is signed with
+  the right trigger as normal.
+- Vehicles: the motorbike, ride-on sweepers and crater vehicle put you
+  in the driver's seat; click the RIGHT STICK to swap to the chase
+  view. The Leviathan, Lunar sweeper and Mega vacuum stay third person.
+- Pause menu: shown on a big screen in a dark room, with VR Controls
+  and VR Settings underneath.
 - Coffee: the mug sits in your right hand; the laser hides while you
   hold it and comes back afterwards.
 

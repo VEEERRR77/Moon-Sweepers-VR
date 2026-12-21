@@ -72,6 +72,30 @@ namespace MoonXrStarter
             AddNumber("Garage menu size", Plugin.GarageMenuSize, 0.1f, 0.5f, 3f, "x");
             AddNumber("Build menu width", Plugin.BuildMenuWidth, 0.1f, 1f, 5f, " m");
 
+            AddToggle("Right stick look up/down", Plugin.RightStickLook);
+            AddToggle("Vehicle driver view", Plugin.VehicleDriverView);
+            AddToggle("No flickering effects", Plugin.DisableFlickerEffects);
+            AddToggle("No bloom (light glow)", Plugin.DisableBloom);
+            AddNumber("Pinball near clip", Plugin.PinballNearClip, 0.02f, 0f, 0.3f, " m");
+            AddToggle("Pause menu cinema", Plugin.PauseCinema);
+            AddToggle("Vehicle: hide own head", Plugin.VehicleHideHead);
+            AddNumber("Vehicle eye height", Plugin.VehicleEyeHeight, 0.05f, -0.5f, 2f, " m");
+            AddNumber("Vehicle eye forward", Plugin.VehicleEyeForward, 0.05f, -1.5f, 1.5f, " m");
+            AddNumber("Vehicle view turn", Plugin.VehicleViewTurn, 90f, -180f, 180f, " deg");
+            AddNumber("Research menu size", Plugin.ResearchMenuSize, 0.1f, 0.3f, 2f, "x");
+            AddNumber("Research menu distance", Plugin.ResearchMenuDistance, 0.1f, -1f, 3f, " m");
+            AddNumber("Robot Control menu size", Plugin.RobotMenuSize, 0.1f, 0.3f, 2f, "x");
+            AddNumber("Robot Control menu distance", Plugin.RobotMenuDistance, 0.1f, 0f, 3f, " m");
+            AddNumber("Vacuum pull to hand", Plugin.VacuumPullIn, 0.05f, 0f, 1f, "");
+            AddNumber("Vacuum up", Plugin.VacuumRaise, 0.01f, -0.3f, 0.3f, " m");
+            AddNumber("Research machine aim assist", Plugin.ResearchAimAssist, 2f, 0f, 20f, " deg");
+            AddNumber("Motorbike aim assist", Plugin.AimAssistRadius, 0.1f, 0f, 2f, " m");
+            AddToggle("Vacuum straight in use", Plugin.VacuumStraightInUse);
+            AddNumber("Vacuum in use turn right", Plugin.VacuumUseTurn, 5f, -180f, 180f, " deg");
+            AddNumber("Vacuum tilt left", Plugin.VacuumRoll, 5f, -90f, 90f, " deg");
+            AddNumber("Vacuum back", Plugin.VacuumCloser, 0.01f, -0.3f, 0.3f, " m");
+            AddNumber("Robot tablet forward", Plugin.TabletOffsetZ, 0.01f, -0.3f, 0.3f, " m");
+            AddNumber("Robot tablet up", Plugin.TabletOffsetY, 0.01f, -0.3f, 0.3f, " m");
             AddToggle("Air hockey VR view", Plugin.HockeyKeepView);
             AddToggle("Chess seated view", Plugin.ChessSeatedView);
             AddToggle("Player name tags", Plugin.NameTagsEnabled);
@@ -83,7 +107,7 @@ namespace MoonXrStarter
         private const string ControlsText =
             "<b>Quest / Touch controllers</b>\n" +
             "Right hand: aim the tool, highlight items and machines (laser shows where)\n" +
-            "Left stick: move      Right stick: turn and look up / down\n" +
+            "Left stick: move      Right stick: turn and look up / down (look can be turned off in VR Settings)\n" +
             "Right trigger: sweep / click VR menus      Grips: LB / RB\n" +
             "A, B, X, Y: as on a gamepad (A = jump)\n" +
             "Right grip + B: Start (pause)      Left grip + Y: Select\n" +
@@ -150,7 +174,7 @@ namespace MoonXrStarter
         {
             _view = v;
             foreach (var kv in _views) kv.Value.gameObject.SetActive(kv.Key == v);
-            _rect.sizeDelta = v == View.Buttons ? new Vector2(700f, 230f) : new Vector2(900f, 760f);
+            _rect.sizeDelta = v == View.Buttons ? new Vector2(760f, 120f) : new Vector2(900f, 760f);
             _page = 0;
         }
 
@@ -172,8 +196,9 @@ namespace MoonXrStarter
                 _views[v] = g;
             }
 
-            Button(View.Buttons, "VR Controls", new Vector2(0f, 55f), new Vector2(620f, 90f), () => Show(View.Controls), 40f);
-            Button(View.Buttons, "VR Settings", new Vector2(0f, -55f), new Vector2(620f, 90f), () => Show(View.Settings), 40f);
+            // Side by side in a strip along the bottom of the pause screen (see Tick).
+            Button(View.Buttons, "VR Controls", new Vector2(-185f, 0f), new Vector2(350f, 90f), () => Show(View.Controls), 40f);
+            Button(View.Buttons, "VR Settings", new Vector2(185f, 0f), new Vector2(350f, 90f), () => Show(View.Settings), 40f);
 
             var c = _views[View.Controls];
             Text(c, new Vector2(0f, 340f), new Vector2(860f, 50f), 40f, "<b>VR Controls</b>");
@@ -266,13 +291,21 @@ namespace MoonXrStarter
                 if (!_panel.activeSelf) _panel.SetActive(true);
                 _shownFrame = Time.frameCount;
 
-                // On the right-hand side of the pause screen, a touch in front of it.
+                // The two buttons: a strip centred just below the bottom edge of the pause screen, so
+                // they never cover anything on it. VR Controls / VR Settings: over the middle of the
+                // pause screen, a touch in front of it.
                 var pt = pause.transform;
                 var prt = pt.TryCast<RectTransform>();
                 float pw = (prt != null ? prt.rect.width : 1920f) * pt.lossyScale.x;
-                float width = pw * (_view == View.Buttons ? 0.3f : 0.45f);
+                float ph = (prt != null ? prt.rect.height : 1080f) * pt.lossyScale.y;
+                float width = pw * (_view == View.Buttons ? 0.32f : 0.45f);
                 float s = width / _rect.sizeDelta.x;
-                Vector3 pos = pt.position + pt.right * (pw * 0.25f) - pt.forward * 0.02f;
+                Vector3 pos = pt.position - pt.forward * 0.02f;
+                if (_view == View.Buttons)
+                {
+                    float h = _rect.sizeDelta.y * s;
+                    pos -= pt.up * (ph * 0.5f + h * 0.5f + ph * 0.02f);
+                }
                 _rect.SetPositionAndRotation(pos, pt.rotation);
                 _rect.localScale = new Vector3(s, s, s);
                 Refresh();

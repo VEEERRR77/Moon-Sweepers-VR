@@ -53,6 +53,75 @@ namespace MoonXrStarter
             }
         }
 
+        // Flat-screen camera effects that flash / shimmer in a headset (worked out per eye, per
+        // frame): screen-space lens flare (bright blinking lights, e.g. the pinball table), film
+        // grain, chromatic aberration, lens distortion, Panini projection. Switched off like the vignette.
+        private static float _nextEffects;
+        private static bool _effectsBroken;
+        private static string _effectsRaw;
+        private static readonly System.Collections.Generic.HashSet<string> _effectNames = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly System.Collections.Generic.HashSet<string> _effectsLogged = new System.Collections.Generic.HashSet<string>();
+        // Bloom on/off (reversible: the bloom components the mod switched off are switched back on).
+        private static readonly System.Collections.Generic.List<UnityEngine.Rendering.VolumeComponent> _bloomOff = new System.Collections.Generic.List<UnityEngine.Rendering.VolumeComponent>();
+        private static float _nextBloom;
+        private static void ApplyBloom()
+        {
+            if (Time.unscaledTime < _nextBloom) return;
+            _nextBloom = Time.unscaledTime + 1f;
+            try
+            {
+                if (Plugin.DisableBloom.Value)
+                {
+                    foreach (var o in Resources.FindObjectsOfTypeAll(Il2CppInterop.Runtime.Il2CppType.Of<UnityEngine.Rendering.VolumeComponent>()))
+                    {
+                        var vc = o.TryCast<UnityEngine.Rendering.VolumeComponent>();
+                        if (vc == null || !vc.active || vc.GetIl2CppType().Name != "Bloom") continue;
+                        vc.active = false;
+                        _bloomOff.Add(vc);
+                        Plugin.L.LogInfo("Comfort: bloom switched off");
+                    }
+                }
+                else if (_bloomOff.Count > 0)
+                {
+                    foreach (var vc in _bloomOff) { try { if (vc != null && !vc.WasCollected) vc.active = true; } catch { } }
+                    _bloomOff.Clear();
+                    Plugin.L.LogInfo("Comfort: bloom switched back on");
+                }
+            }
+            catch { }
+        }
+
+        private static void KillFlickerEffects()
+        {
+            ApplyBloom();
+            if (_effectsBroken || !Plugin.DisableFlickerEffects.Value || Time.unscaledTime < _nextEffects) return;
+            _nextEffects = Time.unscaledTime + 3f;
+            try
+            {
+                string raw = Plugin.FlickerEffects.Value ?? "";
+                if (raw != _effectsRaw)
+                {
+                    _effectsRaw = raw; _effectNames.Clear();
+                    foreach (var p in raw.Split(',')) { var x = p.Trim(); if (x.Length > 0) _effectNames.Add(x); }
+                }
+                if (_effectNames.Count == 0) return;
+                foreach (var o in Resources.FindObjectsOfTypeAll(Il2CppInterop.Runtime.Il2CppType.Of<UnityEngine.Rendering.VolumeComponent>()))
+                {
+                    var vc = o.TryCast<UnityEngine.Rendering.VolumeComponent>();
+                    if (vc == null || !vc.active) continue;
+                    string n = vc.GetIl2CppType().Name;
+                    if (!_effectNames.Contains(n)) continue;
+                    vc.active = false;
+                    if (_effectsLogged.Add(n)) Plugin.L.LogMessage($"Comfort: switched off the '{n}' screen effect (flickers in VR)");
+                }
+            }
+            catch (Exception e)
+            {
+                _effectsBroken = true;
+                Plugin.L.LogWarning("Comfort: could not switch off screen effects: " + (e.InnerException ?? e).Message);
+            }
+        }
+
         private static float _nextStageFix;
         private static readonly System.Collections.Generic.HashSet<IntPtr> _fixedCams = new System.Collections.Generic.HashSet<IntPtr>();
 
@@ -94,6 +163,7 @@ namespace MoonXrStarter
         {
             long pt = Perf.Now(); if (XrStarter.Started) FixStageCameras(); Perf.Add("Image camera fix", pt);
             pt = Perf.Now(); if (XrStarter.Started) KillVignette(); Perf.Add("Vignette removal", pt);
+            pt = Perf.Now(); if (XrStarter.Started) KillFlickerEffects(); Perf.Add("Flicker effect removal", pt);
             pt = Perf.Now(); if (XrStarter.Started) PinkFix.Tick(); Perf.Add("Pink box fix", pt);
             if (_broken || !Plugin.DisableMotionBlur.Value || !XrStarter.Started) return;
             if (Time.unscaledTime < _next) return;

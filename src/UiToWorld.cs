@@ -173,6 +173,39 @@ namespace MoonXrStarter
         internal static bool MainMenuShowing;
         /// <summary>The pause menu's canvas while it's on screen, else null.</summary>
         internal static Canvas PauseCanvas;
+        /// <summary>True while the research lab menu is on screen.</summary>
+        internal static bool ResearchOpen;
+
+        // The research lab menu (added in the December 2026 game update). Its exact canvas name is
+        // not known yet, so any screen with "research" in its name counts - except the small
+        // research pop-ups and pinned-project HUD, which stay where they are.
+        private static bool IsResearchMenu(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name.IndexOf("research", StringComparison.OrdinalIgnoreCase) < 0) return false;
+            return name.IndexOf("toast", StringComparison.OrdinalIgnoreCase) < 0 && name.IndexOf("pin", StringComparison.OrdinalIgnoreCase) < 0
+                && name.IndexOf("action HUD", StringComparison.OrdinalIgnoreCase) < 0;   // the "press to use" prompt is a normal HUD
+        }
+
+        /// <summary>True while the Robot Control menu is on screen.</summary>
+        internal static bool RobotMenuOpen;
+
+        // The Robot Control menu (also new in the December 2026 update): any screen with "robot" in
+        // its name, except small prompts / pop-ups / read-outs, which stay where they are.
+        private static readonly string[] RobotMenuSkip = { "action", "toast", "readout", "popup", "tag" };
+        private static bool IsRobotMenu(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name.IndexOf("robot", StringComparison.OrdinalIgnoreCase) < 0) return false;
+            foreach (var skip in RobotMenuSkip)
+                if (name.IndexOf(skip, StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            return true;
+        }
+
+        private static bool CanvasShowing(Canvas c)
+        {
+            if (!c.gameObject.activeInHierarchy || !c.enabled) return false;
+            var g = c.GetComponent<CanvasGroup>();
+            return g == null || g.alpha >= 0.05f;
+        }
 
         // The pause canvas may stay switched on while hidden, so also look at its sidebar (the
         // buttons) and any fade on it.
@@ -224,6 +257,26 @@ namespace MoonXrStarter
                 foreach (var t in _tracked)
                     if (t.Canvas != null && t.Name == "Pause menu") { try { if (PauseVisible(t.Canvas)) pause = t.Canvas; } catch { } break; }
                 PauseCanvas = pause;
+                bool research = false;
+                foreach (var t in _tracked)
+                {
+                    if (t.Canvas == null || !IsResearchMenu(t.Name)) continue;
+                    try
+                    {
+                        if (!t.Canvas.gameObject.activeInHierarchy || !t.Canvas.enabled) continue;
+                        var g = t.Canvas.GetComponent<CanvasGroup>();
+                        if (g == null || g.alpha >= 0.05f) { research = true; break; }
+                    }
+                    catch { }
+                }
+                ResearchOpen = research;
+                bool robot = false;
+                foreach (var t in _tracked)
+                {
+                    if (t.Canvas == null || !IsRobotMenu(t.Name)) continue;
+                    try { if (CanvasShowing(t.Canvas)) { robot = true; break; } } catch { }
+                }
+                RobotMenuOpen = robot;
                 UpdateCheck.Tick(menu);
             }
             catch (Exception e)
@@ -267,6 +320,8 @@ namespace MoonXrStarter
                 var t = new Tracked { Canvas = c, BaseScale = 1f / Mathf.Max(1f, pixelWidth), OnHand = _handNames.Contains(c.gameObject.name) };
                 _tracked.Add(t);
                 Plugin.L.LogInfo($"UI: moved canvas '{c.gameObject.name}' (sort {c.sortingOrder}) into VR");
+                if (IsResearchMenu(c.gameObject.name)) Plugin.L.LogInfo($"UI: '{c.gameObject.name}' is the research menu (smaller, further back)");
+                if (IsRobotMenu(c.gameObject.name)) Plugin.L.LogInfo($"UI: '{c.gameObject.name}' is the Robot Control menu (smaller, further back)");
                 HeadTracking.NoteCanvas(c);
                 if (Plugin.UiLogElements.Value) LogLargeElements(c);
             }
@@ -361,6 +416,73 @@ namespace MoonXrStarter
         private static Quaternion _smoothRot;
         private static float _lastPlaceTime;
 
+        // Pause menu cinema: while paused, the pause menu is a big screen in front of you in a dark
+        // room (HeadTracking draws only the menus and the laser then). The screen goes where you're
+        // looking when you pause, level, and stays there (it moves with you if the game moves you).
+        internal static bool CinemaActive { get; private set; }
+
+        // The pause screen is on the game's Default layer, which the dark room hides with the rest
+        // of the world: while the cinema is on, it (and everything on it) is moved to the UI layer,
+        // and put back as it was afterwards.
+        private static readonly List<GameObject> _layerObjs = new List<GameObject>();
+        private static readonly List<int> _layerWas = new List<int>();
+        private static IntPtr _layerCanvas;
+        private static int _layerCheckFrame;
+        private static void MoveToUiLayer(Canvas c)
+        {
+            try
+            {
+                // Once on entry, then every half second (the menu may show new parts, e.g. a confirm box).
+                if (c.Pointer == _layerCanvas && Time.frameCount - _layerCheckFrame < 30) return;
+                _layerCanvas = c.Pointer; _layerCheckFrame = Time.frameCount;
+                foreach (var t in c.GetComponentsInChildren<Transform>(true))
+                {
+                    var go = t.gameObject;
+                    if (go.layer == 5) continue;
+                    _layerObjs.Add(go); _layerWas.Add(go.layer);
+                    go.layer = 5;
+                }
+            }
+            catch { }
+        }
+        private static void PutLayersBack()
+        {
+            if (_layerObjs.Count == 0) { _layerCanvas = IntPtr.Zero; return; }
+            for (int i = 0; i < _layerObjs.Count; i++)
+            {
+                try { var go = _layerObjs[i]; if (go != null && !go.WasCollected) go.layer = _layerWas[i]; } catch { }
+            }
+            _layerObjs.Clear(); _layerWas.Clear(); _layerCanvas = IntPtr.Zero;
+        }
+        private static bool _cinemaOn;
+        private static Quaternion _cinemaLocal, _cinemaRot;
+        private static Vector3 _cinemaPos;
+        private static void UpdateCinema(Vector3 camPos, Quaternion camRot, Vector3 eyeBase)
+        {
+            bool on = PauseCanvas != null && Plugin.PauseCinema.Value && Plugin.HeadTrackingEnabled.Value;
+            CinemaActive = on;
+            if (!on) { _cinemaOn = false; PutLayersBack(); return; }
+            MoveToUiLayer(PauseCanvas);
+            Vector3 up = HeadTracking.WorldUp(camPos);
+            Vector3 cf = Vector3.ProjectOnPlane(camRot * Vector3.forward, up);
+            if (cf.sqrMagnitude < 1e-4f) cf = Vector3.ProjectOnPlane(camRot * Vector3.up, up);
+            var flatCam = Quaternion.LookRotation(cf.normalized, up);
+            if (!_cinemaOn)
+            {
+                _cinemaOn = true;
+                Vector3 look = cf;
+                if (HeadTracking.TryGetHeadPose(out _, out var hr))
+                {
+                    var f = Vector3.ProjectOnPlane(hr * Vector3.forward, up);
+                    if (f.sqrMagnitude > 0.01f) look = f;
+                }
+                _cinemaLocal = Quaternion.Inverse(flatCam) * Quaternion.LookRotation(look.normalized, up);
+                Plugin.L.LogInfo("UI: pause menu cinema on");
+            }
+            _cinemaRot = flatCam * _cinemaLocal;
+            _cinemaPos = eyeBase + _cinemaRot * Vector3.forward * Mathf.Max(0.5f, Plugin.CinemaDistance.Value);
+        }
+
         internal static void Place(Camera cam)
         {
             var ct = cam.transform;
@@ -374,9 +496,13 @@ namespace MoonXrStarter
             // instead of sliding it towards and away from you.
             // (Looking straight ahead the panel ends up exactly where it was before.)
             float eyeOff = Plugin.HeadTrackingEnabled.Value ? Plugin.HeadHeightOffset.Value : 0f;
-            Vector3 eyeBase = ct.position + HeadTracking.WorldUp(ct.position) * eyeOff;
-            Vector3 targetPos = eyeBase + ct.rotation * new Vector3(0f, h - eyeOff, dist);
-            Quaternion targetRot = ct.rotation;
+            Vector3 camPos = ct.position; Quaternion camRot = ct.rotation;
+            // Driving in the driver's seat view: in front of the seat, not the chase camera behind.
+            if (HeadTracking.TryGetSeatView(out var seatPos, out var seatRot)) { camPos = seatPos; camRot = seatRot; }
+            Vector3 eyeBase = camPos + HeadTracking.WorldUp(camPos) * eyeOff;
+            Vector3 targetPos = eyeBase + camRot * new Vector3(0f, h - eyeOff, dist);
+            UpdateCinema(camPos, camRot, eyeBase);
+            Quaternion targetRot = camRot;
 
             // Light smoothing to iron out the game's stepped camera motion.
             float now = Time.unscaledTime;
@@ -434,8 +560,16 @@ namespace MoonXrStarter
                 if (t.Canvas == null) continue;
                 var tr = t.Canvas.transform;
                 if (tr.parent != null) tr.SetParent(null, true);
+                if (CinemaActive && t.Name == "Pause menu")
+                {
+                    float cs = Mathf.Max(0.5f, Plugin.CinemaWidth.Value) * t.BaseScale;
+                    tr.SetPositionAndRotation(_cinemaPos, _cinemaRot);
+                    tr.localScale = new Vector3(cs, cs, cs);
+                    continue;
+                }
                 if (t.OnHand && handOk)
                 {
+                    if (CinemaActive) { tr.localScale = Vector3.zero; continue; }   // not in the cinema
                     float hs = (HudAllHidden ? 0f : Plugin.HandHudWidth.Value) * t.BaseScale;
                     tr.SetPositionAndRotation(handPanel - handFwd * (t.Rank * 0.0005f), handFacing);
                     tr.localScale = new Vector3(hs, hs, hs);
@@ -492,6 +626,20 @@ namespace MoonXrStarter
                     w = t.Name == "Construction HUD" ? Plugin.BuildMenuWidth.Value : Plugin.ToolsScreenWidth.Value;
                     extra = fwd * 0.5f;   // half a metre further back than the other menus
                 }
+                else if (IsResearchMenu(t.Name))
+                {
+                    // Research lab menu: smaller than the upgrade matrix, and further back.
+                    w = Plugin.ToolsScreenWidth.Value * Mathf.Max(0.3f, Plugin.ResearchMenuSize.Value);
+                    extra = fwd * Mathf.Max(0.5f - dist, Plugin.ResearchMenuDistance.Value);   // never closer than half a metre
+                }
+                else if (IsRobotMenu(t.Name))
+                {
+                    // Robot Control menu: further back, and sized so it looks RobotMenuSize times as big
+                    // as the other menus (it is scaled up for the extra distance).
+                    float back = Mathf.Max(0f, Plugin.RobotMenuDistance.Value);
+                    w = width * Mathf.Max(0.3f, Plugin.RobotMenuSize.Value) * (dist + back) / Mathf.Max(0.1f, dist);
+                    extra = fwd * back;
+                }
                 else if (t.Name == "Region scanner HUD")
                 {
                     w *= Plugin.CompassScale.Value;
@@ -505,7 +653,7 @@ namespace MoonXrStarter
                     extra = fwd * (md - dist);
                     // just moved back (same physical size, so it looks further away)
                 }
-                if ((HudAllHidden || (HudMainHidden && handOk)) && IsHudScreen(t.Name)) w = 0f;   // hidden: shrink to nothing
+                if ((HudAllHidden || (HudMainHidden && handOk) || CinemaActive) && IsHudScreen(t.Name)) w = 0f;   // hidden: shrink to nothing
                 if (t.Name == "Crew name tags" && NameTags.On) w = 0f;   // shown in 3D above each player instead
                 float s = w * t.BaseScale;
                 tr.SetPositionAndRotation(_smoothPos + extra - fwd * (t.Rank * 0.002f), _smoothRot);

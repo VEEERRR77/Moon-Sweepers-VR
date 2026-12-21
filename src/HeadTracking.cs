@@ -86,8 +86,20 @@ namespace MoonXrStarter
                     var lp = c.localPosition; var lr = c.localRotation;
                     SavedChildren.Add(new SavedChild { T = c, LocalPos = lp, LocalRot = lr, Rot = true });
                     var wpos = hp + hr * Vector3.Scale(lp, sc);
+                    var finalRot = hr * lr;
                     Transform hammer = IsBrushHolder(c) ? ActiveHammer(c) : null;
-                    if (hammer != null)
+                    // Robot tablet: like the hammer, its origin goes right in the hand (it may hang off
+                    // the cleaning tool holder or off its own holder).
+                    Transform tablet = hammer == null ? FindTablet(c) : null;
+                    if (tablet != null)
+                    {
+                        var rot = hr * lr;
+                        var tl = tablet == c ? Vector3.zero : c.InverseTransformPoint(tablet.position);   // tablet origin in holder space
+                        var hs = c.lossyScale;
+                        var nudge = new Vector3(Plugin.TabletOffsetX.Value, Plugin.TabletOffsetY.Value, Plugin.TabletOffsetZ.Value);
+                        wpos = hp + hr * nudge - rot * Vector3.Scale(tl, hs);
+                    }
+                    else if (hammer != null)
                     {
                         // Hammer: put its own origin right in the hand (where the laser starts), keeping
                         // the rotation exactly as the game gives it. An optional hand-space nudge on top.
@@ -96,6 +108,89 @@ namespace MoonXrStarter
                         var hl = hammer.localPosition;
                         var nudge = new Vector3(Plugin.HammerOffsetX.Value, Plugin.HammerOffsetY.Value, Plugin.HammerOffsetZ.Value);
                         wpos = hp + hr * nudge - rot * Vector3.Scale(hl, hs);
+                    }
+                    else if (FindVacuum(c) is Transform vac)
+                    {
+                        // Handheld vacuums (MK1 / MK2), only while not in use: pulled part of the way from
+                        // the game's spot towards your hand (Vacuum Pull In; 1 = right in the hand, like the
+                        // hammer), with a small hand-space nudge. While in use (trigger held, or the game
+                        // says it's vacuuming / sweeping) it fades back to exactly the game's position.
+                        if (_vacWFrame != Time.frameCount)
+                        {
+                            _vacWFrame = Time.frameCount;
+                            // In use = the trigger (or the game says it's sweeping). The game's own
+                            // "vacuuming" flag is NOT used: it stays on whenever a vacuum is held, so the
+                            // vacuum never came in to the hand. It's only logged, to see what it does.
+                            bool trigger = MotionControls.RawRightTrigger > 0.3f;
+                            try { var gp = UnityEngine.InputSystem.Gamepad.current; if (gp != null && gp.rightTrigger.isPressed) trigger = true; } catch { }
+                            bool inUse = trigger || MotionControls.ToolSweeping;
+                            bool gameVac = MotionControls.ToolVacuuming;
+                            if (gameVac != _vacFlagWas && _vacFlagLogs < 12)
+                            {
+                                _vacFlagLogs++;
+                                Plugin.L.LogInfo($"Held tools: game vacuuming flag {gameVac} (trigger {trigger})");
+                            }
+                            _vacFlagWas = gameVac;
+                            // Stay exactly where the game puts it for a moment after it stops being in
+                            // use, so a flickering "in use" can't lift it off the ground mid-use.
+                            float now = Time.unscaledTime;
+                            if (inUse) _vacLastUse = now;
+                            bool hold = now - _vacLastUse < 0.5f;
+                            _vacW = (inUse || hold) ? 0f : Mathf.MoveTowards(_vacW, 1f, Time.unscaledDeltaTime / fade);
+                            if (inUse && !_vacUseLogged)
+                            {
+                                _vacUseLogged = true;
+                                Plugin.L.LogInfo($"Held tools: vacuum in use (trigger {trigger}, game sweeping {MotionControls.ToolSweeping}) - idle it comes {Plugin.VacuumPullIn.Value:0.00} of the way to your hand");
+                            }
+                        }
+                        if (_vacW > 0.0001f)
+                        {
+                            var rot = hr * lr;
+                            var vl = vac == c ? Vector3.zero : c.InverseTransformPoint(vac.position);   // vacuum origin in holder space
+                            var hs = c.lossyScale;
+                            var nudge = new Vector3(0f, Plugin.VacuumRaise.Value, -Plugin.VacuumCloser.Value);
+                            var inHand = hp + hr * nudge - rot * Vector3.Scale(vl, hs);
+                            wpos = Vector3.Lerp(wpos, inHand, Mathf.Clamp01(Plugin.VacuumPullIn.Value) * _vacW);
+                            // Tilted to the left (about the way your hand points) so it sits upright in
+                            // your hand, turning about the vacuum itself so it doesn't swing away.
+                            float roll = Plugin.VacuumRoll.Value * _vacW;
+                            if (Mathf.Abs(roll) > 0.01f)
+                            {
+                                var vacPos = wpos + rot * Vector3.Scale(vl, hs);
+                                finalRot = hr * Quaternion.AngleAxis(-roll, Vector3.forward) * lr;
+                                wpos = vacPos - finalRot * Vector3.Scale(vl, hs);
+                            }
+                        }
+                        // In use: point straight out away from you (no sideways twist or lean from
+                        // the hand), keeping how far it tips down; turned about the vacuum itself, so it
+                        // stays where the game puts it. Fades in with use, out when you let go.
+                        float u = Plugin.VacuumStraightInUse.Value ? 1f - _vacW : 0f;
+                        if (u > 0.001f)
+                        {
+                            var vl2 = vac == c ? Vector3.zero : c.InverseTransformPoint(vac.position);
+                            var hs2 = c.lossyScale;
+                            var vacPos = wpos + finalRot * Vector3.Scale(vl2, hs2);
+                            var upv = WorldUp(hp);
+                            var away = Vector3.ProjectOnPlane(vacPos - vrCam.position, upv);
+                            if (away.sqrMagnitude < 0.0025f) away = Vector3.ProjectOnPlane(vrCam.forward, upv);
+                            if (away.sqrMagnitude > 1e-6f)
+                            {
+                                away.Normalize();
+                                var hf = hr * Vector3.forward;
+                                float vert = Vector3.Dot(hf, upv);
+                                float horiz = Vector3.ProjectOnPlane(hf, upv).magnitude;
+                                var nf = away * horiz + upv * vert;
+                                if (nf.sqrMagnitude > 1e-6f)
+                                {
+                                    // The vacuum model's nozzle isn't along the holder's forward (it pointed
+                                    // about 9 o'clock): turned right by Vacuum Use Turn to face 12 o'clock.
+                                    var target = Quaternion.LookRotation(nf, upv) * Quaternion.AngleAxis(Plugin.VacuumUseTurn.Value, Vector3.up) * lr;
+                                    var r2 = Quaternion.Slerp(finalRot, target, u);
+                                    wpos = vacPos - r2 * Vector3.Scale(vl2, hs2);
+                                    finalRot = r2;
+                                }
+                            }
+                        }
                     }
                     else if (_brushW > 0.0001f && IsBrushHolder(c))
                     {
@@ -106,7 +201,7 @@ namespace MoonXrStarter
                         var fwd = Vector3.ProjectOnPlane(vrCam.forward, up);
                         if (fwd.sqrMagnitude > 1e-6f) wpos -= fwd.normalized * (Plugin.BrushCloser.Value * _brushW);
                     }
-                    c.SetPositionAndRotation(wpos, hr * lr);
+                    c.SetPositionAndRotation(wpos, finalRot);
                 }
                 return;
             }
@@ -125,6 +220,9 @@ namespace MoonXrStarter
         }
 
         private static float _brushW = 1f; private static int _brushWFrame = -1;
+        private static float _vacW = 1f; private static int _vacWFrame = -1; private static bool _vacUseLogged;
+        private static float _vacLastUse = -100f;
+        private static bool _vacFlagWas; private static int _vacFlagLogs;
         private static Transform ActiveHammer(Transform holder)
         {
             try
@@ -140,6 +238,58 @@ namespace MoonXrStarter
             catch { }
             return null;
         }
+        // Handheld vacuums and the robot tablet arrived in the December 2026 game update; their
+        // in-game object names are matched loosely (handheld_vacuum, handheld_vacuum_mk2, robot_controller).
+        private static readonly HashSet<string> _loggedHeld = new HashSet<string>();
+        private static void NoteHeld(string what, Transform t)
+        {
+            try { if (_loggedHeld.Add(what + ":" + t.name)) Plugin.L.LogInfo($"Held tools: {what} found as '{t.name}' (under '{(t.parent != null ? t.parent.name : "-")}')"); } catch { }
+        }
+        private static bool IsVacuumName(string n) => n != null && (n.IndexOf("vacuum", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("handvac", StringComparison.OrdinalIgnoreCase) >= 0);
+        private static bool IsTabletName(string n) => n != null && (n.IndexOf("robot_controller", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("tablet", StringComparison.OrdinalIgnoreCase) >= 0);
+
+        /// <summary>The active handheld vacuum if this held item is it or holds it directly; else null.</summary>
+        private static Transform FindVacuum(Transform c)
+        {
+            try
+            {
+                if (!c.gameObject.activeSelf) return null;
+                if (IsVacuumName(c.name)) { NoteHeld("vacuum", c); return c; }
+                for (int i = 0; i < c.childCount; i++)
+                {
+                    var t = c.GetChild(i);
+                    if (t == null || !t.gameObject.activeSelf || !IsVacuumName(t.name)) continue;
+                    NoteHeld("vacuum", t);
+                    return t;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>The robot tablet if this held item is it, or holds it (two levels down); else null.</summary>
+        private static Transform FindTablet(Transform c)
+        {
+            try
+            {
+                if (!c.gameObject.activeSelf) return null;
+                if (IsTabletName(c.name)) { NoteHeld("robot tablet", c); return c; }
+                for (int i = 0; i < c.childCount; i++)
+                {
+                    var t = c.GetChild(i);
+                    if (t == null || !t.gameObject.activeSelf) continue;
+                    if (IsTabletName(t.name)) { NoteHeld("robot tablet", t); return t; }
+                    for (int j = 0; j < t.childCount; j++)
+                    {
+                        var u = t.GetChild(j);
+                        if (u != null && u.gameObject.activeSelf && IsTabletName(u.name)) { NoteHeld("robot tablet", u); return u; }
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
         private static bool IsBrushHolder(Transform c)
         {
             try { var n = c.name; return n != null && n.StartsWith("Equipped cleaning tool"); } catch { return false; }
@@ -262,6 +412,11 @@ namespace MoonXrStarter
             long t = Perf.Now(); HandleControls(); Perf.Add("Controls", t);
             t = Perf.Now(); MotionControls.Tick(); Perf.Add("Motion controls", t);
             Comfort.Tick();
+            t = Perf.Now(); VehicleView.Tick(); Perf.Add("Vehicle driver view", t);
+            t = Perf.Now(); CargoMenu.Tick(); Perf.Add("Cargo menu", t);
+            t = Perf.Now(); VrKeyboard.Tick(); Perf.Add("VR keyboard", t);
+            t = Perf.Now(); AimAssist.Tick(); Perf.Add("Aim assist", t);
+            t = Perf.Now(); PinballProbe.Tick(); Perf.Add("Pinball probe", t);
             t = Perf.Now(); ScreenProbe.Tick(); Perf.Add("Screen probe", t);
             // Only hook rendering once the game has fully booted (hooking during startup can crash it).
             if (!_registered && !_fallback && Time.unscaledTime >= _nextRegisterTry
@@ -353,6 +508,13 @@ namespace MoonXrStarter
         // Convert a pose from headset tracking space into the game world (same mapping as the head).
         private static int _viewOverrideFrame = -100;
         internal static bool ViewOverrideActive => Time.frameCount - _viewOverrideFrame <= 2;
+        // Driver's seat view (VehicleView): menus and the HUD follow it instead of the chase camera.
+        private static int _seatFrame = -100; private static Vector3 _seatPos; private static Quaternion _seatRot;
+        internal static bool TryGetSeatView(out Vector3 pos, out Quaternion rot)
+        {
+            pos = _seatPos; rot = _seatRot;
+            return Time.frameCount - _seatFrame <= 2;
+        }
         private static Vector3 _viewOverridePos; private static Quaternion _viewOverrideRot;
 
         internal static bool TrackingToWorld(Vector3 p, Quaternion r, out Vector3 wp, out Quaternion wr)
@@ -929,6 +1091,83 @@ namespace MoonXrStarter
             return true;
         }
 
+        // Near clip: a very small near distance wastes depth precision, so surfaces lying on top
+        // of each other (decals, lit inserts on the pinball table) fight and flicker. At the
+        // pinball table it's raised (Pinball Near Clip); [Comfort] Near Clip Distance sets it
+        // everywhere. Put back when neither applies.
+        // The game's own near distance per camera, remembered only while the mod isn't changing it
+        // (UUVR's eye camera copies the main camera's, so it must never be read back mid-change).
+        private static readonly Dictionary<IntPtr, float> _gameNear = new Dictionary<IntPtr, float>();
+        private static readonly HashSet<IntPtr> _nearChanged = new HashSet<IntPtr>();
+        private static string _nearWhy;
+        private static void ApplyNearClip(Camera cam)
+        {
+            try
+            {
+                float want = 0f; string why = null;
+                if (Plugin.VrNearClip.Value > 0f) { want = Plugin.VrNearClip.Value; why = "everywhere"; }
+                if (PinballProbe.Playing && Plugin.PinballNearClip.Value > want) { want = Plugin.PinballNearClip.Value; why = "at the pinball table"; }
+                var key = cam.Pointer;
+                if (want > 0f)
+                {
+                    if (_nearChanged.Count == 0 && !_gameNear.ContainsKey(key)) _gameNear[key] = cam.nearClipPlane;
+                    _nearChanged.Add(key);
+                    if (!Mathf.Approximately(cam.nearClipPlane, want)) cam.nearClipPlane = want;
+                    if (why != _nearWhy) { _nearWhy = why; Plugin.L.LogInfo($"Near clip: {want:F3} m ({why})"); }
+                }
+                else
+                {
+                    if (_nearChanged.Count > 0)
+                    {
+                        // Put every camera the mod changed back to the game's own value.
+                        foreach (var p in _nearChanged)
+                        {
+                            if (!_gameNear.TryGetValue(p, out var orig)) continue;
+                            foreach (var c in Camera.allCameras)
+                                if (c != null && c.Pointer == p) c.nearClipPlane = orig;
+                        }
+                        _nearChanged.Clear(); _nearWhy = null;
+                        Plugin.L.LogInfo("Near clip: back to the game's own");
+                    }
+                    _gameNear[key] = cam.nearClipPlane;
+                }
+            }
+            catch { }
+        }
+
+        // Pause menu cinema (UiToWorld.CinemaActive): this camera draws only the menus (UI layer),
+        // the laser and the pause screen's own layer, on black - a dark room. Put back after it renders.
+        private struct SavedCam { public Camera Cam; public IntPtr Ptr; public int Mask; public CameraClearFlags Clear; public Color Bg; }
+        private static readonly List<SavedCam> _savedCams = new List<SavedCam>();
+        private static bool _loggedCinema;
+        private static void ApplyCinema(Camera cam)
+        {
+            try
+            {
+                if (!UiToWorld.CinemaActive) return;
+                var pause = UiToWorld.PauseCanvas;
+                if (pause == null) return;
+                foreach (var sc in _savedCams) if (sc.Ptr == cam.Pointer) return;   // already done for this render
+                _savedCams.Add(new SavedCam { Cam = cam, Ptr = cam.Pointer, Mask = cam.cullingMask, Clear = cam.clearFlags, Bg = cam.backgroundColor });
+                int mask = (1 << 5) | (1 << 2) | (1 << pause.gameObject.layer);
+                cam.cullingMask = mask & ~1;   // never the Default layer (the game world)
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = Color.black;
+                if (!_loggedCinema) { _loggedCinema = true; Plugin.L.LogInfo($"UI: pause cinema dark room (pause screen layer {pause.gameObject.layer})"); }
+            }
+            catch { }
+        }
+        private static void RestoreCinema(IntPtr ptr, bool all)
+        {
+            for (int i = _savedCams.Count - 1; i >= 0; i--)
+            {
+                var sc = _savedCams[i];
+                if (!all && sc.Ptr != ptr) continue;
+                try { if (sc.Cam != null) { sc.Cam.cullingMask = sc.Mask; sc.Cam.clearFlags = sc.Clear; sc.Cam.backgroundColor = sc.Bg; } } catch { }
+                _savedCams.RemoveAt(i);
+            }
+        }
+
         private static void Apply(Camera cam)
         {
             try
@@ -942,8 +1181,13 @@ namespace MoonXrStarter
                 Quaternion renderRot = baseRot;
                 UpdateHockeyView(cam, basePos, baseRot, ref renderPos, ref renderRot);
                 UpdateChessView(basePos, ref renderPos, ref renderRot);
+                // Driving: eyes in the driver's seat instead of the chase camera.
+                if (!_chessOverride && !_hockeyWasActive && VehicleView.TryGetSeatPose(out var seatPos, out var seatRot))
+                { renderPos = seatPos; renderRot = seatRot; _seatFrame = Time.frameCount; _seatPos = seatPos; _seatRot = seatRot; }
                 if (renderPos != basePos || renderRot != baseRot)
                 { _viewOverrideFrame = Time.frameCount; _viewOverridePos = renderPos; _viewOverrideRot = renderRot; }
+                ApplyNearClip(cam);
+                ApplyCinema(cam);
                 SavedPoses.Add(new Saved { TransformPtr = tr.Pointer, T = tr, Pos = basePos, Rot = baseRot });
                 tr.SetPositionAndRotation(renderPos + renderRot * hp + WorldUp(renderPos) * Plugin.HeadHeightOffset.Value, renderRot * hr);
                 OffsetTools(tr);
@@ -969,6 +1213,7 @@ namespace MoonXrStarter
         private static void RestoreAll()
         {
             RestoreTools();
+            RestoreCinema(IntPtr.Zero, true);
             for (int i = SavedPoses.Count - 1; i >= 0; i--)
             {
                 var s = SavedPoses[i];
@@ -1009,6 +1254,7 @@ namespace MoonXrStarter
         private static void OnEnd(ScriptableRenderContext ctx, Camera cam)
         {
             if (cam == null) return;
+            try { RestoreCinema(cam.Pointer, false); } catch { }
             IntPtr p;
             try { p = cam.transform.Pointer; } catch { return; }
             RestoreTools();

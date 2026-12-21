@@ -17,9 +17,19 @@ namespace MoonXrStarter
     public class Plugin : BasePlugin
     {
         /// <summary>The mod's version; keep in step with the GitHub release tag (v1.5.3 etc.).</summary>
-        internal const string Version = "1.6.2";
+        internal const string Version = "1.7.0";
         internal static BepInEx.Configuration.ConfigEntry<bool> CheckForUpdates;
         internal static BepInEx.Configuration.ConfigEntry<float> BuildMenuWidth, GarageMenuDistance, GarageMenuSize;
+        internal static BepInEx.Configuration.ConfigEntry<float> ResearchMenuSize, ResearchMenuDistance, RobotMenuSize, RobotMenuDistance;
+        internal static BepInEx.Configuration.ConfigEntry<bool> RightStickLook, VehicleDriverView, DisableFlickerEffects;
+        internal static BepInEx.Configuration.ConfigEntry<string> FlickerEffects;
+        internal static BepInEx.Configuration.ConfigEntry<float> VacuumPullIn;
+        internal static BepInEx.Configuration.ConfigEntry<float> VehicleEyeHeight, VehicleEyeForward, VehicleViewTurn, VrNearClip, PinballNearClip;
+        internal static BepInEx.Configuration.ConfigEntry<bool> DisableBloom, VehicleHideHead, PauseCinema, VacuumStraightInUse;
+        internal static BepInEx.Configuration.ConfigEntry<float> CinemaDistance, CinemaWidth, VacuumRoll, ResearchAimAssist, AimAssistRadius, VacuumUseTurn;
+        internal static BepInEx.Configuration.ConfigEntry<string> AimAssistVehicles;
+        internal static BepInEx.Configuration.ConfigEntry<string> VehicleThirdPerson, LaserClickMenus;
+        internal static BepInEx.Configuration.ConfigEntry<float> VacuumRaise, VacuumCloser, TabletOffsetX, TabletOffsetY, TabletOffsetZ;
         internal static BepInEx.Configuration.ConfigEntry<bool> PerfLog, NameTagsEnabled;
         internal static BepInEx.Configuration.ConfigEntry<float> NameTagsDistance, NameTagsSize;
         internal static BepInEx.Configuration.ConfigEntry<bool> RadioEnabled, RadioShown;
@@ -114,6 +124,16 @@ namespace MoonXrStarter
             HammerOffsetX = Config.Bind("Motion Controls", "Hammer Offset X", 0f, "Motion controls: the hammer sits in your right hand; nudge it right (+) / left (-), in metres, relative to the controller.");
             HammerOffsetY = Config.Bind("Motion Controls", "Hammer Offset Y", 0f, "Motion controls: nudge the hammer up (+) / down (-) relative to the controller, in metres.");
             HammerOffsetZ = Config.Bind("Motion Controls", "Hammer Offset Z", 0f, "Motion controls: nudge the hammer forward (+) / back (-) along the controller, in metres.");
+            VacuumRaise = Config.Bind("Motion Controls", "Vacuum Raise", 0f, "Motion controls: a held handheld vacuum sits in your right hand when you're not using it; nudge it up (+) / down (-) relative to the controller, in metres. Not used while vacuuming.");
+            VacuumCloser = Config.Bind("Motion Controls", "Vacuum Closer To Body", 0f, "Motion controls: nudge the idle handheld vacuum back towards you (+) / away (-) along the controller, in metres. Not used while vacuuming.");
+            VacuumPullIn = Config.Bind("Motion Controls", "Vacuum Pull In", 0.85f, "Motion controls: how far an idle handheld vacuum is pulled from the game's spot towards your hand (0 = the game's spot, 1 = right in your hand). Not used while vacuuming.");
+            var vacVer = Config.Bind("Motion Controls", "Vacuum Version", 0, "Internal: used to update old vacuum defaults. Leave alone.");
+            if (vacVer.Value < 1) { VacuumRaise.Value = 0f; VacuumCloser.Value = 0f; vacVer.Value = 1; }   // now in the hand, not a nudge from the brush spot
+            if (vacVer.Value < 2) { VacuumPullIn.Value = 0.7f; vacVer.Value = 2; }
+            if (vacVer.Value < 3) { VacuumPullIn.Value = 0.85f; vacVer.Value = 3; }   // a bit closer in than 0.7, not right in the hand
+            TabletOffsetX = Config.Bind("Motion Controls", "Robot Tablet Offset X", 0f, "Motion controls: the robot tablet sits in your right hand; nudge it right (+) / left (-), in metres, relative to the controller.");
+            TabletOffsetY = Config.Bind("Motion Controls", "Robot Tablet Offset Y", 0f, "Motion controls: nudge the robot tablet up (+) / down (-) relative to the controller, in metres.");
+            TabletOffsetZ = Config.Bind("Motion Controls", "Robot Tablet Offset Z", 0f, "Motion controls: nudge the robot tablet forward (+) / back (-) along the controller, in metres.");
             BrushOffsetFade = Config.Bind("Motion Controls", "Brush Offset Fade", 0.15f, "Seconds the brush takes to move between its held position and the sweeping position when you press or release the trigger.");
             UiDistance = Config.Bind("VR UI", "Distance", 1.5f, "How far in front of you the menu/HUD panel floats, in metres.");
             UiWidth = Config.Bind("VR UI", "Width", 2.4f, "Width of the menu/HUD panel, in metres.");
@@ -149,6 +169,59 @@ namespace MoonXrStarter
             GarageMenuDistance = Config.Bind("VR UI", "Garage Menu Distance", 0.9f, "How far in front of you the garage menu appears, in metres (close, so the garage walls don't hide it).");
             GarageMenuSize = Config.Bind("VR UI", "Garage Menu Size", 1.3f, "Size of the garage menu (1 = same apparent size as the upgrade matrix).");
             BuildMenuWidth = Config.Bind("VR UI", "Build Menu Width", 2.6f, "Width of the build menu, in metres (it sits as far back as the upgrade matrix).");
+            ResearchMenuSize = Config.Bind("VR UI", "Research Menu Size", 1.15f, "Size of the research lab menu (1 = as wide as the upgrade matrix).");
+            ResearchMenuDistance = Config.Bind("VR UI", "Research Menu Distance", 0f, "How much further back (+) or closer (-) than the other menus the research lab menu sits, in metres.");
+            var researchVer = Config.Bind("VR UI", "Research Menu Version", 0, "Internal: used to update old defaults. Leave alone.");
+            if (researchVer.Value < 1) { ResearchMenuSize.Value = 1.15f; ResearchMenuDistance.Value = 0f; researchVer.Value = 1; }   // closer and larger
+            RobotMenuSize = Config.Bind("VR UI", "Robot Control Menu Size", 0.85f, "How big the Robot Control menu looks compared with the game's other menus (1 = same size in your view, even though it sits further back).");
+            var robotVer = Config.Bind("VR UI", "Robot Control Menu Version", 0, "Internal: used to update old defaults. Leave alone.");
+            if (robotVer.Value < 1) { RobotMenuSize.Value = 0.85f; robotVer.Value = 1; }   // the size now means apparent size
+            RobotMenuDistance = Config.Bind("VR UI", "Robot Control Menu Distance", 0.7f, "How much further back than the other menus the Robot Control menu sits, in metres.");
+            VehicleDriverView = Config.Bind("VR UI", "Vehicle Driver View", true, "While you're in a vehicle, your view sits in the driver's seat inside the vehicle instead of the chase camera behind it.");
+            VehicleEyeHeight = Config.Bind("VR UI", "Vehicle Eye Height", 0.7f, "Driver's seat view: how far above the seat your eyes are, in metres.");
+            VehicleEyeForward = Config.Bind("VR UI", "Vehicle Eye Forward", 0.3f, "Driver's seat view: move your eyes forward (+) / back (-) from the seat, in metres.");
+            var vehVer = Config.Bind("VR UI", "Vehicle View Version", 0, "Internal: used to update old defaults. Leave alone.");
+            if (vehVer.Value < 1) { VehicleEyeForward.Value = 0.3f; vehVer.Value = 1; }   // about a foot forward, clear of your own head
+            LaserClickMenus = Config.Bind("Motion Controls", "Laser Click Menus", "Main menu, Leviathan cargo, Research lab", "Menus (canvas names, comma-separated) you can point at with the laser and press with the right trigger.");
+            // The new-hire contract must stay on the game's own controls (signing it needs them).
+            if (LaserClickMenus.Value.IndexOf("New hire", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                var parts = new System.Collections.Generic.List<string>();
+                foreach (var x in LaserClickMenus.Value.Split(',')) { var y = x.Trim(); if (y.Length > 0 && y.IndexOf("New hire", StringComparison.OrdinalIgnoreCase) < 0) parts.Add(y); }
+                LaserClickMenus.Value = string.Join(", ", parts);
+            }
+            var laserVer = Config.Bind("Motion Controls", "Laser Menus Version", 0, "Internal: used to update old defaults. Leave alone.");
+            if (laserVer.Value < 1)
+            {
+                if (LaserClickMenus.Value.IndexOf("Research lab", StringComparison.OrdinalIgnoreCase) < 0)
+                    LaserClickMenus.Value = LaserClickMenus.Value.Trim().Length == 0 ? "Research lab" : LaserClickMenus.Value.TrimEnd(' ', ',') + ", Research lab";
+                laserVer.Value = 1;
+            }
+            ResearchAimAssist = Config.Bind("Motion Controls", "Research Aim Assist", 8f, "Research machine: how many degrees off its intake you can point and still hit it (0 = off).");
+            AimAssistVehicles = Config.Bind("Motion Controls", "Aim Assist Vehicles", "dirt bike", "Vehicles (part of the name, comma-separated) that are easier to point at to get on.");
+            AimAssistRadius = Config.Bind("Motion Controls", "Aim Assist Radius", 0.8f, "How close to the middle of those vehicles your laser or view has to pass to count as pointing at them, in metres (0 = off).");
+            VacuumStraightInUse = Config.Bind("Motion Controls", "Vacuum Straight In Use", true, "Handheld vacuums: while vacuuming, point straight out away from you (no sideways twist from your hand). Only how it looks - it stays where the game puts it.");
+            VacuumUseTurn = Config.Bind("Motion Controls", "Vacuum Use Turn", 25f, "Handheld vacuums while vacuuming (with Vacuum Straight In Use): turn them this many degrees to the right so they point straight ahead (negative = to the left).");
+            if (vacVer.Value < 4) { VacuumUseTurn.Value = 45f; vacVer.Value = 4; }   // 0 pointed left, 90 pointed right: halfway
+            if (vacVer.Value < 5) { VacuumUseTurn.Value = 40f; vacVer.Value = 5; }   // 45 was still slightly right
+            if (vacVer.Value < 6) { VacuumUseTurn.Value = 25f; vacVer.Value = 6; }   // set in the headset: straight
+            VacuumRoll = Config.Bind("Motion Controls", "Vacuum Tilt Left", 20f, "Handheld vacuums (MK1 / MK2), when not in use: tilt them this many degrees to the left so they sit upright in your hand (negative = to the right). Not changed while in use.");
+            PauseCinema = Config.Bind("VR UI", "Pause Menu Cinema", true, "The pause menu fills a big screen in a dark room (like a cinema) instead of floating over the game world.");
+            CinemaDistance = Config.Bind("VR UI", "Pause Cinema Distance", 3f, "Pause menu cinema: how far away the screen is, in metres.");
+            CinemaWidth = Config.Bind("VR UI", "Pause Cinema Width", 4.2f, "Pause menu cinema: how wide the screen is, in metres.");
+            VehicleHideHead = Config.Bind("VR UI", "Vehicle Hide Own Head", true, "Driver's seat view: hide your own character's head (it still casts a shadow), so it isn't in your face.");
+            VehicleThirdPerson = Config.Bind("VR UI", "Vehicle Third Person", "Leviathan, Lunar sweeper, Mega vacuum", "Vehicles (part of the name, comma-separated) that keep the game's third-person chase view, e.g. ones without a proper cab.");
+            if (vehVer.Value < 2)
+            {
+                // Lunar sweeper and Mega vacuum rover: no proper cab, chase view by default
+                if (VehicleThirdPerson.Value.Trim() == "Leviathan") VehicleThirdPerson.Value = "Leviathan, Lunar sweeper, Mega vacuum";
+                vehVer.Value = 2;
+            }
+            VehicleViewTurn = Config.Bind("VR UI", "Vehicle View Turn", 0f, "Driver's seat view: turn the view by this many degrees if it faces the wrong way in a vehicle (e.g. 180).");
+            VrNearClip = Config.Bind("Comfort", "Near Clip Distance", 0f, "Diagnostics: closest distance the VR camera draws, in metres (0 = the game's own). A little higher (e.g. 0.05) can stop surfaces that lie on top of each other flickering, but things closer than this are cut off.");
+            PinballNearClip = Config.Bind("Comfort", "Pinball Near Clip", 0.08f, "While playing pinball: closest distance the VR camera draws, in metres. Higher stops the table's lights and decals flickering (they lie on top of each other); 0 = leave the game's own.");
+            DisableBloom = Config.Bind("Comfort", "Disable Bloom", false, "Switch off the glow around bright lights (bloom). Can stop small bright lights shimmering in VR. Takes effect straight away.");
+            RightStickLook = Config.Bind("Comfort", "Right Stick Look Up Down", true, "Right stick up/down tilts your view up and down (as in the flat game). Off: only your head looks up and down; the right stick just turns you. Menus still get the right stick either way.");
             TeleportScale = Config.Bind("VR UI", "Teleport Panel Size", 0f, "0 = the map's teleport list stays inside the map (normal). Above 0: shown as its own panel to the right of the map, this many times its normal size.");
             if (Mathf.Approximately(TeleportScale.Value, 1.6f)) TeleportScale.Value = 0f;   // old default
             ThumbRestDpad = Config.Bind("Motion Controls", "Thumb Rest D-pad", true, "While your right thumb rests on the right controller's thumb rest, the left stick works as the D-pad.");
@@ -190,12 +263,16 @@ namespace MoonXrStarter
             if (Mathf.Approximately(LaserBrightness.Value, 0.08f)) LaserBrightness.Value = 0.03f;   // old default
             LaserColour = Config.Bind("Motion Controls", "Laser Colour", "White", "Laser colour: " + string.Join(", ", Laser.ColourNames) + ". Change in game with both grips + right stick left/right.");
             DisableVignette = Config.Bind("Comfort", "Disable Vignette", true, "Remove the dark shaded edges the game draws around the screen.");
+            DisableFlickerEffects = Config.Bind("Comfort", "Disable Flickering Effects", true, "Switch off flat-screen camera effects that flash or shimmer in a headset (lens flare from bright lights such as the pinball table, film grain, chromatic aberration, lens distortion).");
+            FlickerEffects = Config.Bind("Comfort", "Flickering Effects", "ScreenSpaceLensFlare, FilmGrain, ChromaticAberration, LensDistortion, PaniniProjection", "Which screen effects Disable Flickering Effects switches off (names as in the log's 'active screen effects' line). Add Bloom here if bright lights still flash.");
             HideBrokenPink = Config.Bind("Comfort", "Hide Broken Pink Objects", true, "Hide objects whose material/shader failed in VR (they show up as bright pink boxes, e.g. at the character's feet on the main menu).");
             UiHideElements = Config.Bind("VR UI", "Hide Elements", "HUD shade", "Comma-separated names of UI pieces to hide in VR (e.g. screen borders). The log lists candidates.");
             if (string.IsNullOrWhiteSpace(UiHideElements.Value)) UiHideElements.Value = "HUD shade";   // the dark band around the HUD
             UiLogElements = Config.Bind("VR UI", "Log Large Elements", false, "Diagnostics: write full-screen UI pieces and edge strips to the log, to find borders to hide (slows down opening new menus).");
             var logElVer = Config.Bind("VR UI", "Log Large Elements Version", 0, "Internal: used to update old defaults. Leave alone.");
             if (logElVer.Value < 1) { UiLogElements.Value = false; logElVer.Value = 1; }
+            var disableUuvrUi = Config.Bind("Comfort", "Disable UUVR UI", true, "Switch off UUVR's own VR UI, which this mod doesn't use (it puts the menus into VR itself). Its setup could crash the game on startup now and then.");
+            if (disableUuvrUi.Value) UuvrUiGuard.Install();
             AddComponent<XrStarterBehaviour>();
             AddComponent<UiToWorld>();
             AddComponent<HeadTracking>();

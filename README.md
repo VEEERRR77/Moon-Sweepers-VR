@@ -18,6 +18,14 @@ Play **Moon Sweepers** (Steam) in PC VR with head tracking and motion controls.
 - **VR Controls and VR Settings in the pause menu:** two buttons beside the pause menu show every VR control and let you change the main VR settings in game
 - **Name tags in 3D:** other players' names float above their heads and face you
 - **Update check:** a notice above the main menu when a newer version of the mod is out
+- **Point-and-click main menu:** point the laser at anything on the main menu (new game, join game, world settings) and pull the right trigger. Text boxes such as the world name open a **VR keyboard**
+- **Research machine menu with the laser**, closer and bigger; the research machine and the motorbike are also easier to point at
+- **Leviathan cargo menu with the laser**
+- **Driver's seat view:** the motorbike, ride-on sweepers and crater vehicle put you in the driver's seat (your own head hidden); click the right stick to swap to the chase view. The Leviathan, Lunar sweeper and Mega vacuum stay in third person
+- **Pause menu cinema:** the pause menu fills a big screen in a dark room, with VR Controls and VR Settings underneath
+- **Handheld vacuums in your hand:** MK1 and MK2 sit upright in your hand and point straight ahead while vacuuming (where they clean is unchanged)
+- **Robot tablet in your hand**
+- **Comfort:** optional right-stick look up / down, no flickering light effects, optional no bloom
 - **Coffee in your hand:** the mug sits in your right hand when you pick up a coffee, and the laser hides until you're done
 - **Air hockey and chess in VR:** sit down at the air hockey table and you get a proper view from your end of the table; at the chess table you're seated in the chair you walked up to
 - **Chess with the laser:** point at a piece or square and pull the right trigger to pick it up or move it; move dots show black on light squares so you can see them
@@ -99,6 +107,10 @@ On the **moon map**, **supply wall** and **upgrade matrix**, point the laser at 
 
 At the **chess table**, point the laser at a piece and pull the **right trigger** to pick it up, then point at a square and pull it again to move. At the **air hockey table** the laser switches off.
 
+On the **main menu**, **research machine menu** and **Leviathan cargo menu**, point the laser and pull the **right trigger**. Pointing at a text box (world name, crew search, host password) opens a VR keyboard: point at keys and pull the trigger, then **Done**. The new-hire contract is signed with the right trigger as normal.
+
+In a vehicle with a driver's seat view, **click the right stick** to swap between the seat and the chase view.
+
 In the **garage menu**, point the laser at a card, row, tab or button and pull the **right trigger** to press it.
 
 In the **build menu**, point at a card and pull the **right trigger** to choose it. While placing, the piece (or the end of a conveyor) follows where your right hand points; confirm as normal.
@@ -148,6 +160,12 @@ Keyboard: F9 recenter, F11 / F10 view height.
 | `[VR UI]` | HUD Mode | `Full`, `Hand Only` (just the wrist HUD) or `None` (also stepped through in game) |
 | `[VR UI]` | Field Manual Width, Field Manual Zoom Out, Field Manual Face On | Field manual panel |
 | `[Motion Controls]` | Brush Pull In, Brush Lower, Brush Closer To Body, Brush Offset Fade | Where a held brush sits when you're not sweeping |
+| `[Motion Controls]` | Laser Click Menus | Menus you can point at and click (canvas names, comma-separated) |
+| `[Motion Controls]` | Vacuum Pull In, Vacuum Tilt Left, Vacuum Straight In Use, Vacuum Use Turn | Where the handheld vacuums sit, their tilt, and pointing straight ahead while vacuuming |
+| `[Motion Controls]` | Research Aim Assist, Aim Assist Vehicles, Aim Assist Radius | Make the research machine and listed vehicles easier to point at |
+| `[VR UI]` | Vehicle Eye Height, Vehicle Eye Forward, Vehicle Hide Own Head, Vehicle Third Person | Driver's seat view placement, and which vehicles always stay in third person |
+| `[VR UI]` | Research Menu Size, Research Menu Distance | Size and distance of the research machine menu |
+| `[VR UI]` | Pause Menu Cinema, Pause Cinema Distance, Pause Cinema Width | The pause menu's big screen |
 | `[Motion Controls]` | Hammer Offset X/Y/Z | Nudge the hammer in your hand |
 | `[Diagnostics]` | Performance Log | Log the mod's own timings and slow frames (for tracking down stutters) |
 | `[Radio]` | Enabled, Stations, Volume, Height Above Hand, Width | Wrist radio: station list (`Name|URL; Name|URL`), volume and panel placement |

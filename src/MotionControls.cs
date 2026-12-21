@@ -50,6 +50,13 @@ namespace MoonXrStarter
                     Plugin.L.LogMessage("Motion: patched MoonBrush.LateUpdate (hand aim)");
                 }
                 else Plugin.L.LogWarning("Motion: MoonBrush.LateUpdate not found");
+                // Every frame: is the held tool cleaning right now (brush sweeping / vacuum vacuuming)?
+                // Used to put a held vacuum back exactly where the game wants it while in use.
+                if (late != null)
+                {
+                    try { h.Patch(late, postfix: new HarmonyMethod(typeof(MotionControls).GetMethod(nameof(ToolStatePost), BindingFlags.Static | BindingFlags.NonPublic))); }
+                    catch (Exception e) { Plugin.L.LogWarning("Motion: could not watch the tool state: " + e.Message); }
+                }
 
                 // Interactions (pick up, use, open...) are decided by where the game camera looks.
                 // Run those checks from the right hand too, so you point at things to highlight them.
@@ -96,6 +103,7 @@ namespace MoonXrStarter
                 BuildFix.Install(h);
                 ChessPointer.Install(h);
                 GarageFix.Install(h);
+                AimAssist.Install(h);
 
                 // The coffee mug is shown relative to the (screen-space) game camera, so in VR it
                 // floats away from you. Put it in the right hand instead, after the game positioned it.
@@ -171,6 +179,18 @@ namespace MoonXrStarter
             catch (Exception e) { Plugin.L.LogWarning("Motion: could not patch " + prop + ": " + e.Message); }
         }
 
+        /// <summary>True while one of the game's menus (or one of ours) is open, where the right stick is a menu control.</summary>
+        private static bool InMenu()
+        {
+            try
+            {
+                return UiToWorld.PauseCanvas != null || UiToWorld.MainMenuShowing || UiToWorld.ResearchOpen || UiToWorld.RobotMenuOpen
+                    || BuildFix.Open || GarageFix.Open || MapFix.Open || WallFix.Open
+                    || HeadTracking.ChessActive || Radio.Hovering || VrMenu.Shown;
+            }
+            catch { return false; }
+        }
+
         // Read both controllers once per frame.
         private static void Poll()
         {
@@ -230,7 +250,7 @@ namespace MoonXrStarter
                 // Chess: the right trigger clicks the virtual mouse (at the square the laser points
                 // at, see ChessPointer), and doesn't sweep.
                 // Garage menu: the same, the trigger is the mouse click there (see GarageFix).
-                if (HeadTracking.ChessActive || GarageFix.Open || Radio.Hovering || VrMenu.Hovering)
+                if (HeadTracking.ChessActive || GarageFix.Open || CargoMenu.Hovering || VrKeyboard.Open || Radio.Hovering || VrMenu.Hovering)
                 {
                     _rTrigger = 0f;
                 }
@@ -287,7 +307,9 @@ namespace MoonXrStarter
                 }
                 else { _recenterHeld = false; _laserToggleHeld = false; _hudToggleHeld = false; _radioToggleHeld = false; }
                 // Right stick up/down is passed to the game, so it looks up/down the same way
-                // left/right turns you.
+                // left/right turns you - unless the "Right stick look up/down" comfort option is off.
+                // Menus still get it (some scroll with the right stick).
+                if (!Plugin.RightStickLook.Value && !InMenu()) _rStick.y = 0f;
                 _sentL = Dead(_lStick); _sentR = Dead(_rStick); _sentLT = _lTrigger < 0.05f ? 0f : _lTrigger; _sentRT = _rTrigger < 0.05f ? 0f : _rTrigger;
                 if (Plugin.MotionInput.Value && (_rightOk || _leftOk))
                     VirtualPad.Send(buttons, Dead(_lStick), Dead(_rStick), _lTrigger < 0.05f ? 0f : _lTrigger, _rTrigger < 0.05f ? 0f : _rTrigger);
@@ -362,6 +384,34 @@ namespace MoonXrStarter
                 return _reticleMatProp?.GetValue(Brush) as Material;
             }
             catch { return null; }
+        }
+
+        private static PropertyInfo _stSweeping, _stVacuuming; private static Type _stType; private static bool _stLogged;
+        private static int _toolStateFrame = -100;
+        private static bool _toolSweeping, _toolVacuuming;
+        /// <summary>True while the game says the held vacuum is vacuuming (read every frame).</summary>
+        internal static bool ToolVacuuming => Time.frameCount - _toolStateFrame <= 2 && _toolVacuuming;
+        /// <summary>True while the game says the held tool is sweeping (read every frame).</summary>
+        internal static bool ToolSweeping => Time.frameCount - _toolStateFrame <= 2 && _toolSweeping;
+
+        private static void ToolStatePost(object __instance)
+        {
+            try
+            {
+                if (__instance == null) return;
+                var t = __instance.GetType();
+                if (t != _stType)
+                {
+                    _stType = t;
+                    _stSweeping = t.GetProperty("Sweeping", AnyInst);
+                    _stVacuuming = t.GetProperty("Vacuuming", AnyInst);
+                    if (!_stLogged) { _stLogged = true; Plugin.L.LogInfo($"Motion: tool state - sweeping flag {(_stSweeping != null ? "found" : "missing")}, vacuuming flag {(_stVacuuming != null ? "found" : "missing")}"); }
+                }
+                _toolSweeping = _stSweeping != null && _stSweeping.GetValue(__instance) is bool s && s;
+                _toolVacuuming = _stVacuuming != null && _stVacuuming.GetValue(__instance) is bool v && v;
+                _toolStateFrame = Time.frameCount;
+            }
+            catch { _toolSweeping = _toolVacuuming = false; }
         }
 
         private static bool ReticlePre(object __instance)
