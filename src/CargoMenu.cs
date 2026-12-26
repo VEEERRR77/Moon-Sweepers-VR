@@ -30,6 +30,86 @@ namespace MoonXrStarter
         private static readonly List<(UnityEngine.UI.Selectable, RectTransform, bool)> _list = new List<(UnityEngine.UI.Selectable, RectTransform, bool)>();
         private static IntPtr _listPanel; private static float _nextList;   // the front-most open menu (for the laser)
 
+        // ------------------------------------------------------------------ pause menu
+        private const string PauseName = "Pause menu";
+        private static MoonCleaners.MoonPauseMenu _pauseMenu;
+        private static float _nextPauseFind;
+        private static UnityEngine.UI.Slider _drag;              // slider being dragged with the trigger held
+        private static MoonCleaners.MoonWorkshopHover _lit;      // row lit up by the laser
+        private static IntPtr _litOf;
+        private static bool _eat;
+
+        /// <summary>A pull of the trigger that pressed something on the pause menu: the game doesn't
+        /// see it until you let go, so choosing Resume can't start the tool in your hand.</summary>
+        internal static bool TriggerUsed
+        {
+            get { if (_eat && MotionControls.RawRightTrigger < 0.3f) _eat = false; return _eat; }
+        }
+
+        // An "are you sure?" box on the pause menu: only its own buttons may be pressed.
+        private static Transform PauseDialog()
+        {
+            if (_pauseMenu == null || _pauseMenu.WasCollected || !_pauseMenu.isActiveAndEnabled)
+            {
+                _pauseMenu = null;
+                if (Time.unscaledTime < _nextPauseFind) return null;
+                _nextPauseFind = Time.unscaledTime + 1f;
+                foreach (var o in Resources.FindObjectsOfTypeAll(Il2CppInterop.Runtime.Il2CppType.Of<MoonCleaners.MoonPauseMenu>()))
+                {
+                    var m = o.TryCast<MoonCleaners.MoonPauseMenu>();
+                    if (m != null && m.gameObject.scene.IsValid() && m.isActiveAndEnabled) { _pauseMenu = m; break; }
+                }
+                if (_pauseMenu == null) return null;
+            }
+            var d = _pauseMenu.dialog;
+            return d != null && d.Open ? d.root : null;
+        }
+
+        // Rows scrolled out of a list, and anything on a page that has faded out, can't be pressed.
+        private static bool Reachable(Transform t, Vector3 pt)
+        {
+            for (var p = t; p != null; p = p.parent)
+            {
+                var g = p.GetComponent<CanvasGroup>();
+                if (g != null && g.alpha < 0.05f) return false;
+                var sr = p.GetComponent<UnityEngine.UI.ScrollRect>();
+                if (sr == null) continue;
+                var v = sr.viewport != null ? sr.viewport : sr.transform.TryCast<RectTransform>();
+                if (v == null) continue;
+                Vector3 l = v.InverseTransformPoint(pt);
+                if (!v.rect.Contains(new Vector2(l.x, l.y))) return false;
+            }
+            return true;
+        }
+
+        // Lights up the row under the laser, the way the game does for the mouse.
+        private static void Light(UnityEngine.UI.Selectable sel)
+        {
+            IntPtr p = sel != null ? sel.Pointer : IntPtr.Zero;
+            if (p == _litOf) return;
+            _litOf = p;
+            var old = _lit; _lit = null;
+            try { if (old != null && !old.WasCollected && old.Over) old.OnPointerExit(null); } catch { }
+            if (sel == null) return;
+            try
+            {
+                var h = sel.GetComponent<MoonCleaners.MoonWorkshopHover>();
+                if (h != null) { _lit = h; h.OnPointerEnter(null); }
+            }
+            catch { }
+        }
+
+        private static void SetSlider(UnityEngine.UI.Slider sl, Vector3 pt)
+        {
+            var srt = sl.transform.TryCast<RectTransform>();
+            Vector3 l = srt.InverseTransformPoint(pt);
+            var r = srt.rect;
+            bool vertical = sl.direction == UnityEngine.UI.Slider.Direction.BottomToTop || sl.direction == UnityEngine.UI.Slider.Direction.TopToBottom;
+            float t = vertical ? Mathf.InverseLerp(r.yMin, r.yMax, l.y) : Mathf.InverseLerp(r.xMin, r.xMax, l.x);
+            if (sl.direction == UnityEngine.UI.Slider.Direction.RightToLeft || sl.direction == UnityEngine.UI.Slider.Direction.TopToBottom) t = 1f - t;
+            sl.value = Mathf.Lerp(sl.minValue, sl.maxValue, t);
+        }
+
         /// <summary>True while one of these menus is showing.</summary>
         internal static bool Open => Time.frameCount - _openFrame <= 2;
         /// <summary>True while the laser is on one of them (the trigger then presses, not drives/sweeps).</summary>
@@ -130,6 +210,8 @@ namespace MoonXrStarter
                     }
                 }
 
+                // The studio intro covers the menu: the trigger skips it, rather than pressing something unseen.
+                if (IntroFix.Showing) { _wasDown = true; _openPanel = null; return; }
                 // The VR keyboard is up: it has the laser and trigger.
                 if (VrKeyboard.Open) { _wasDown = true; return; }
                 // A screen in front of these menus (the new-hire contract, loading screens) keeps the
@@ -141,9 +223,13 @@ namespace MoonXrStarter
                 foreach (var m in _menus)
                 {
                     if (!Showing(m.Canvas)) continue;
+                    // The pause canvas can stay switched on while you play: ask whether it's really up.
+                    if (m.Name == PauseName && UiToWorld.PauseCanvas == null) continue;
                     int so = 0; try { so = m.Canvas.sortingOrder; } catch { }
                     if (open == null || so > bestSort) { open = m; bestSort = so; }
                 }
+                bool paused = open != null && open.Name == PauseName;
+                if (!paused) { Light(null); _drag = null; }
                 if (open == null) { _wasDown = false; _openPanel = null; return; }
                 _openFrame = Time.frameCount;
                 var panel = open.Canvas.transform.TryCast<RectTransform>();
@@ -156,7 +242,21 @@ namespace MoonXrStarter
                 bool down = MotionControls.RawRightTrigger > 0.6f;
                 bool press = down && !_wasDown;
                 _wasDown = down;
+                if (paused)
+                {
+                    // The VR Settings / VR Controls panel is in front of the pause menu there.
+                    if (VrMenu.Hovering) { Light(null); _drag = null; if (down) _eat = true; return; }
+                    if (!down) _drag = null;
+                    if (_drag != null && !_drag.WasCollected && _drag.isActiveAndEnabled)
+                    {
+                        _hoverFrame = Time.frameCount;
+                        if (onIt) SetSlider(_drag, pt);
+                        return;
+                    }
+                    if (!onIt) Light(null);
+                }
                 if (!onIt) return;
+                Transform dialog = paused ? PauseDialog() : null;
 
                 // The smallest control under the laser is the one on top.
                 if (panel.Pointer != _listPanel || Time.unscaledTime >= _nextList)
@@ -177,6 +277,7 @@ namespace MoonXrStarter
                     Vector3 l = rt.InverseTransformPoint(pt);
                     var r = rt.rect;
                     if (!r.Contains(new Vector2(l.x, l.y))) continue;
+                    if (paused && (!sel.IsInteractable() || (dialog != null && !rt.IsChildOf(dialog)) || !Reachable(rt, pt))) continue;
                     float area = r.width * r.height;
                     // A text box always wins over buttons on top of it (the game lays invisible
                     // buttons over the world name box).
@@ -184,6 +285,7 @@ namespace MoonXrStarter
                     if ((text && !bestText) || area < bestArea) { bestArea = area; best = sel; bestText = text; }
                 }
                 _hoverFrame = Time.frameCount;
+                if (paused) { Light(best); if (press) _eat = true; }
                 // A text box (world name, search, password): opens the game's own on-screen
                 // keyboard (Steam's, the one the flat game shows), and the typed text goes in the box.
                 if (bestText)
@@ -205,13 +307,8 @@ namespace MoonXrStarter
                 var sl = best.TryCast<UnityEngine.UI.Slider>();
                 if (sl != null)
                 {
-                    var srt = sl.transform.TryCast<RectTransform>();
-                    Vector3 l = srt.InverseTransformPoint(pt);
-                    var r = srt.rect;
-                    bool vertical = sl.direction == UnityEngine.UI.Slider.Direction.BottomToTop || sl.direction == UnityEngine.UI.Slider.Direction.TopToBottom;
-                    float t = vertical ? Mathf.InverseLerp(r.yMin, r.yMax, l.y) : Mathf.InverseLerp(r.xMin, r.xMax, l.x);
-                    if (sl.direction == UnityEngine.UI.Slider.Direction.RightToLeft || sl.direction == UnityEngine.UI.Slider.Direction.TopToBottom) t = 1f - t;
-                    sl.value = Mathf.Lerp(sl.minValue, sl.maxValue, t);
+                    SetSlider(sl, pt);
+                    if (paused) _drag = sl;   // keeps following the laser until you let go
                     return;
                 }
                 best.Select();   // anything else (text box, drop-down): highlight it for the game's own controls

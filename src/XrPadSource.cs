@@ -126,6 +126,7 @@ namespace MoonXrStarter
             buttons = 0; ls = rs = Vector2.zero; lt = rt = 0f;
             try
             {
+                if (!XrStarter.Started) return false;   // SteamVR isn't connected yet (Setup only runs once)
                 if (!_tried) Setup();
                 if (!_ready) return false;
                 int err = ((delegate* unmanaged[Cdecl]<byte*, uint, uint, int>)_fn[4])(_active, 32u, 1u);

@@ -90,8 +90,9 @@ Controls (Quest / Touch motion controllers)
   switches off.
 - A notice appears above the main menu when a newer version of the
   mod is available (turn off: Check For Updates under [Updates]).
-- Main menu, research machine menu and Leviathan cargo menu: point
-  the laser and pull the RIGHT TRIGGER. Pointing at a text box (world
+- Main menu, pause menu, research machine menu and Leviathan cargo
+  menu: point the laser and pull the RIGHT TRIGGER (hold it to drag
+  a slider on the pause menu). Pointing at a text box (world
   name, crew search, host password) opens a VR keyboard: point at keys,
   pull the trigger, then Done. The new-hire contract is signed with
   the right trigger as normal.
@@ -139,8 +140,9 @@ manual size, laser colour / brightness, and the height offsets above.
 
 If something goes wrong
 -----------------------
-- Game shows on the monitor but not the headset: SteamVR was not running
-  before the game started. Close the game, start SteamVR, launch again.
+- Game shows on the monitor but not the headset: the mod is waiting for
+  SteamVR to find your headset. Connect it (Quest: start Quest Link),
+  then start or restart SteamVR. VR comes on by itself.
 - Motion controller buttons do nothing: in SteamVR open Settings >
   Controllers > Manage controller bindings, pick Moon Sweepers and
   choose the Default binding. To switch motion controls off entirely,

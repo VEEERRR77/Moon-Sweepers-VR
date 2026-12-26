@@ -17,7 +17,7 @@ namespace MoonXrStarter
     public class Plugin : BasePlugin
     {
         /// <summary>The mod's version; keep in step with the GitHub release tag (v1.5.3 etc.).</summary>
-        internal const string Version = "1.7.0";
+        internal const string Version = "1.7.1";
         internal static BepInEx.Configuration.ConfigEntry<bool> CheckForUpdates;
         internal static BepInEx.Configuration.ConfigEntry<float> BuildMenuWidth, GarageMenuDistance, GarageMenuSize;
         internal static BepInEx.Configuration.ConfigEntry<float> ResearchMenuSize, ResearchMenuDistance, RobotMenuSize, RobotMenuDistance;
@@ -25,7 +25,7 @@ namespace MoonXrStarter
         internal static BepInEx.Configuration.ConfigEntry<string> FlickerEffects;
         internal static BepInEx.Configuration.ConfigEntry<float> VacuumPullIn;
         internal static BepInEx.Configuration.ConfigEntry<float> VehicleEyeHeight, VehicleEyeForward, VehicleViewTurn, VrNearClip, PinballNearClip;
-        internal static BepInEx.Configuration.ConfigEntry<bool> DisableBloom, VehicleHideHead, PauseCinema, VacuumStraightInUse;
+        internal static BepInEx.Configuration.ConfigEntry<bool> DisableBloom, VehicleHideHead, PauseCinema, VacuumStraightInUse, StartSteamVr;
         internal static BepInEx.Configuration.ConfigEntry<float> CinemaDistance, CinemaWidth, VacuumRoll, ResearchAimAssist, AimAssistRadius, VacuumUseTurn;
         internal static BepInEx.Configuration.ConfigEntry<string> AimAssistVehicles;
         internal static BepInEx.Configuration.ConfigEntry<string> VehicleThirdPerson, LaserClickMenus;
@@ -182,7 +182,7 @@ namespace MoonXrStarter
             VehicleEyeForward = Config.Bind("VR UI", "Vehicle Eye Forward", 0.3f, "Driver's seat view: move your eyes forward (+) / back (-) from the seat, in metres.");
             var vehVer = Config.Bind("VR UI", "Vehicle View Version", 0, "Internal: used to update old defaults. Leave alone.");
             if (vehVer.Value < 1) { VehicleEyeForward.Value = 0.3f; vehVer.Value = 1; }   // about a foot forward, clear of your own head
-            LaserClickMenus = Config.Bind("Motion Controls", "Laser Click Menus", "Main menu, Leviathan cargo, Research lab", "Menus (canvas names, comma-separated) you can point at with the laser and press with the right trigger.");
+            LaserClickMenus = Config.Bind("Motion Controls", "Laser Click Menus", "Main menu, Pause menu, Leviathan cargo, Research lab", "Menus (canvas names, comma-separated) you can point at with the laser and press with the right trigger.");
             // The new-hire contract must stay on the game's own controls (signing it needs them).
             if (LaserClickMenus.Value.IndexOf("New hire", StringComparison.OrdinalIgnoreCase) >= 0)
             {
@@ -196,6 +196,12 @@ namespace MoonXrStarter
                 if (LaserClickMenus.Value.IndexOf("Research lab", StringComparison.OrdinalIgnoreCase) < 0)
                     LaserClickMenus.Value = LaserClickMenus.Value.Trim().Length == 0 ? "Research lab" : LaserClickMenus.Value.TrimEnd(' ', ',') + ", Research lab";
                 laserVer.Value = 1;
+            }
+            if (laserVer.Value < 2)
+            {
+                if (LaserClickMenus.Value.IndexOf("Pause menu", StringComparison.OrdinalIgnoreCase) < 0)
+                    LaserClickMenus.Value = LaserClickMenus.Value.Trim().Length == 0 ? "Pause menu" : LaserClickMenus.Value.TrimEnd(' ', ',') + ", Pause menu";
+                laserVer.Value = 2;
             }
             ResearchAimAssist = Config.Bind("Motion Controls", "Research Aim Assist", 8f, "Research machine: how many degrees off its intake you can point and still hit it (0 = off).");
             AimAssistVehicles = Config.Bind("Motion Controls", "Aim Assist Vehicles", "dirt bike", "Vehicles (part of the name, comma-separated) that are easier to point at to get on.");
@@ -273,6 +279,7 @@ namespace MoonXrStarter
             if (logElVer.Value < 1) { UiLogElements.Value = false; logElVer.Value = 1; }
             var disableUuvrUi = Config.Bind("Comfort", "Disable UUVR UI", true, "Switch off UUVR's own VR UI, which this mod doesn't use (it puts the menus into VR itself). Its setup could crash the game on startup now and then.");
             if (disableUuvrUi.Value) UuvrUiGuard.Install();
+            StartSteamVr = Config.Bind("VR Start", "Start SteamVR", true, "Start SteamVR with the game if it isn't running. VR comes on once SteamVR has found your headset.");
             AddComponent<XrStarterBehaviour>();
             AddComponent<UiToWorld>();
             AddComponent<HeadTracking>();
@@ -287,19 +294,31 @@ namespace MoonXrStarter
 
         private int _frames;
         private int _attempts;
+        private float _nextTry;
         private bool _done;
 
         private void Update()
         {
+            IntroFix.Tick();
             if (_done) return;
             _frames++;
-            // Try once after the game has booted, and once more later if the first try failed.
-            if (_frames == 90 || _frames == 900)
+            if (_frames < 90) return;   // let the game boot first
+            if (_frames == 90) VrWait.Begin();
+            VrWait.TickNotice(_attempts > 0);
+            // Start VR once SteamVR has the headset; if that fails, keep trying (waiting longer each
+            // time, up to 30 s, as a failed try can hold the game up for a few seconds).
+            if (VrWait.Now != VrWait.State.Ready || Time.unscaledTime < _nextTry) return;
+            _attempts++;
+            if (XrStarter.TryStart())
             {
-                _attempts++;
-                bool ok = XrStarter.TryStart();
-                if (ok || _attempts >= 2) _done = true;
+                _done = true;
+                VrWait.End();
+                VrWait.RemoveNotice();
+                return;
             }
+            float wait = Mathf.Min(30f, 10f * _attempts);
+            _nextTry = Time.unscaledTime + wait;
+            Plugin.L.LogWarning($"VR start: try {_attempts} failed, trying again in {wait:0} s");
         }
     }
 
@@ -339,7 +358,7 @@ namespace MoonXrStarter
             {
                 ApplyOpenVrSettings();
                 bool display = StartSubsystem("UnityEngine.XR.XRDisplaySubsystemDescriptor");
-                bool input = StartSubsystem("UnityEngine.XR.XRInputSubsystemDescriptor");
+                bool input = display && StartSubsystem("UnityEngine.XR.XRInputSubsystemDescriptor");
                 L.LogMessage($"XR display started: {display}, XR input started: {input}");
                 Started = display;
                 return display;
@@ -442,6 +461,13 @@ namespace MoonXrStarter
             bool running = false;
             try { running = (bool)subsystem.GetType().GetProperty("running").GetValue(subsystem); } catch { }
             L.LogMessage($"Started {chosenId}: running={running}");
+            if (!running)
+            {
+                // Throw the failed one away: Create() would hand the same one back next time, and it
+                // only connects to SteamVR when it is first made.
+                try { subsystem.GetType().GetMethod("Destroy", Type.EmptyTypes)?.Invoke(subsystem, null); }
+                catch (Exception e) { L.LogWarning($"Could not discard {chosenId}: " + (e.InnerException ?? e).Message); }
+            }
             return running;
         }
     }

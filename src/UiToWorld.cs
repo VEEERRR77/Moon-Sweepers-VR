@@ -307,6 +307,7 @@ namespace MoonXrStarter
                 if (!c.isRootCanvas) continue;
                 if (IsTracked(c)) continue;
                 if (c.renderMode == RenderMode.WorldSpace) continue; // already part of the 3D world
+                if (c.gameObject.name == VrWait.NoticeName) continue; // meant for the monitor
 
                 var rt = c.transform.TryCast<RectTransform>();
                 float pixelWidth = rt != null && rt.sizeDelta.x > 1f ? rt.sizeDelta.x : Screen.width;

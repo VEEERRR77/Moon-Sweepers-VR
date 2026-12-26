@@ -715,7 +715,7 @@ namespace MoonXrStarter
                     b.Label.color = h ? Color.black : Color.white;
                 }
                 bool down = MotionControls.RawRightTrigger > 0.6f;
-                if (down && !_wasDown && _hover != null) _hover.Act();
+                if (down && !_wasDown && _hover != null && UiToWorld.PauseCanvas == null) _hover.Act();   // not from behind the pause menu
                 _wasDown = down;
             }
             catch (Exception e)
