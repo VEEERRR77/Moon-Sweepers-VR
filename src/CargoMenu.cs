@@ -32,6 +32,7 @@ namespace MoonXrStarter
 
         // ------------------------------------------------------------------ pause menu
         private const string PauseName = "Pause menu";
+        private const string RobotName = "Robot menus";   // all the robot screens: tablet, dock, customise
         private static MoonCleaners.MoonPauseMenu _pauseMenu;
         private static float _nextPauseFind;
         private static UnityEngine.UI.Slider _drag;              // slider being dragged with the trigger held
@@ -39,7 +40,7 @@ namespace MoonXrStarter
         private static IntPtr _litOf;
         private static bool _eat;
 
-        /// <summary>A pull of the trigger that pressed something on the pause menu: the game doesn't
+        /// <summary>A pull of the trigger that pressed something on the pause menu or a robot screen: the game doesn't
         /// see it until you let go, so choosing Resume can't start the tool in your hand.</summary>
         internal static bool TriggerUsed
         {
@@ -197,7 +198,14 @@ namespace MoonXrStarter
                 RefreshList();
                 if (_menus.Count == 0) return;
                 bool missing = false;
-                foreach (var m in _menus) if (m.Canvas == null || m.Canvas.WasCollected) { m.Canvas = null; missing = true; }
+                foreach (var m in _menus)
+                {
+                    if (m.Name != RobotName) continue;
+                    var rc = UiToWorld.RobotCanvas;
+                    if (rc != null && (m.Canvas == null || m.Canvas.Pointer != rc.Pointer)) m.Logged = false;
+                    m.Canvas = rc;
+                }
+                foreach (var m in _menus) if (m.Name != RobotName) if (m.Canvas == null || m.Canvas.WasCollected) { m.Canvas = null; missing = true; }
                 if (missing && Time.unscaledTime >= _nextFind)
                 {
                     _nextFind = Time.unscaledTime + 2f;
@@ -206,7 +214,7 @@ namespace MoonXrStarter
                         var c = o.TryCast<Canvas>();
                         if (c == null || !c.gameObject.scene.IsValid()) continue;
                         string n = c.gameObject.name;
-                        foreach (var m in _menus) if (m.Canvas == null && n == m.Name) { m.Canvas = c; break; }
+                        foreach (var m in _menus) if (m.Canvas == null && m.Name != RobotName && n == m.Name) { m.Canvas = c; break; }
                     }
                 }
 
@@ -229,8 +237,11 @@ namespace MoonXrStarter
                     if (open == null || so > bestSort) { open = m; bestSort = so; }
                 }
                 bool paused = open != null && open.Name == PauseName;
-                if (!paused) { Light(null); _drag = null; }
-                if (open == null) { _wasDown = false; _openPanel = null; return; }
+                bool robot = open != null && open.Name == RobotName;
+                bool full = paused || robot;   // rows light up, sliders drag, the trigger stays with the menu
+                if (!full) { Light(null); _drag = null; }
+                // Trigger already held when a menu opens (it's what opens the robot tablet): not a press.
+                if (open == null) { _wasDown = MotionControls.RawRightTrigger > 0.6f; _openPanel = null; return; }
                 _openFrame = Time.frameCount;
                 var panel = open.Canvas.transform.TryCast<RectTransform>();
                 _openPanel = panel;
@@ -242,10 +253,10 @@ namespace MoonXrStarter
                 bool down = MotionControls.RawRightTrigger > 0.6f;
                 bool press = down && !_wasDown;
                 _wasDown = down;
-                if (paused)
+                if (full)
                 {
                     // The VR Settings / VR Controls panel is in front of the pause menu there.
-                    if (VrMenu.Hovering) { Light(null); _drag = null; if (down) _eat = true; return; }
+                    if (paused && VrMenu.Hovering) { Light(null); _drag = null; if (down) _eat = true; return; }
                     if (!down) _drag = null;
                     if (_drag != null && !_drag.WasCollected && _drag.isActiveAndEnabled)
                     {
@@ -277,6 +288,7 @@ namespace MoonXrStarter
                     Vector3 l = rt.InverseTransformPoint(pt);
                     var r = rt.rect;
                     if (!r.Contains(new Vector2(l.x, l.y))) continue;
+                    if (robot && !Reachable(rt, pt)) continue;
                     if (paused && (!sel.IsInteractable() || (dialog != null && !rt.IsChildOf(dialog)) || !Reachable(rt, pt))) continue;
                     float area = r.width * r.height;
                     // A text box always wins over buttons on top of it (the game lays invisible
@@ -285,7 +297,7 @@ namespace MoonXrStarter
                     if ((text && !bestText) || area < bestArea) { bestArea = area; best = sel; bestText = text; }
                 }
                 _hoverFrame = Time.frameCount;
-                if (paused) { Light(best); if (press) _eat = true; }
+                if (full) { Light(best); if (press) _eat = true; }
                 // A text box (world name, search, password): opens the game's own on-screen
                 // keyboard (Steam's, the one the flat game shows), and the typed text goes in the box.
                 if (bestText)
@@ -299,16 +311,21 @@ namespace MoonXrStarter
                     if (_clickLogs < 10) { _clickLogs++; Plugin.L.LogInfo($"Laser menus: right trigger on '{open.Name}', but no button under the laser"); }
                     return;
                 }
-                if (_clickLogs < 40) { _clickLogs++; Plugin.L.LogInfo($"Laser menus: right trigger presses '{best.gameObject.name}' ({best.GetIl2CppType().Name}) on '{open.Name}'"); }
+                if (_clickLogs < 120) { _clickLogs++; Plugin.L.LogInfo($"Laser menus: right trigger presses '{best.gameObject.name}' ({best.GetIl2CppType().Name}) on '{open.Name}'"); }
                 var b = best.TryCast<UnityEngine.UI.Button>();
-                if (b != null) { b.Select(); b.onClick.Invoke(); return; }
+                if (b != null)
+                {
+                    if (!robot) b.Select();   // the robot screens keep their own highlight; A would press this one as well
+                    b.onClick.Invoke();
+                    return;
+                }
                 var tg = best.TryCast<UnityEngine.UI.Toggle>();
                 if (tg != null) { tg.isOn = !tg.isOn; return; }
                 var sl = best.TryCast<UnityEngine.UI.Slider>();
                 if (sl != null)
                 {
                     SetSlider(sl, pt);
-                    if (paused) _drag = sl;   // keeps following the laser until you let go
+                    if (full) _drag = sl;   // keeps following the laser until you let go
                     return;
                 }
                 best.Select();   // anything else (text box, drop-down): highlight it for the game's own controls

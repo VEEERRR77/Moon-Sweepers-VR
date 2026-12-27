@@ -90,8 +90,8 @@ Controls (Quest / Touch motion controllers)
   switches off.
 - A notice appears above the main menu when a newer version of the
   mod is available (turn off: Check For Updates under [Updates]).
-- Main menu, pause menu, research machine menu and Leviathan cargo
-  menu: point the laser and pull the RIGHT TRIGGER (hold it to drag
+- Main menu, pause menu, robot control menus, research machine menu
+  and Leviathan cargo menu: point the laser and pull the RIGHT TRIGGER (hold it to drag
   a slider on the pause menu). Pointing at a text box (world
   name, crew search, host password) opens a VR keyboard: point at keys,
   pull the trigger, then Done. The new-hire contract is signed with

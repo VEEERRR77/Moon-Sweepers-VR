@@ -21,6 +21,7 @@ Play **Moon Sweepers** (Steam) in PC VR with head tracking and motion controls.
 - **Point-and-click main menu:** point the laser at anything on the main menu (new game, join game, world settings) and pull the right trigger. Text boxes such as the world name open a **VR keyboard**
 - **Research machine menu with the laser**, closer and bigger; the research machine and the motorbike are also easier to point at
 - **Pause menu with the laser:** point at any button, setting or slider and pull the right trigger; hold the trigger to drag a slider
+- **Robot control menus with the laser:** pick a robot, tab or button with the right trigger
 - **Leviathan cargo menu with the laser**
 - **Driver's seat view:** the motorbike, ride-on sweepers and crater vehicle put you in the driver's seat (your own head hidden); click the right stick to swap to the chase view. The Leviathan, Lunar sweeper and Mega vacuum stay in third person
 - **Pause menu cinema:** the pause menu fills a big screen in a dark room, with VR Controls and VR Settings underneath
@@ -108,7 +109,7 @@ On the **moon map**, **supply wall** and **upgrade matrix**, point the laser at 
 
 At the **chess table**, point the laser at a piece and pull the **right trigger** to pick it up, then point at a square and pull it again to move. At the **air hockey table** the laser switches off.
 
-On the **main menu**, **pause menu**, **research machine menu** and **Leviathan cargo menu**, point the laser and pull the **right trigger**. Pointing at a text box (world name, crew search, host password) opens a VR keyboard: point at keys and pull the trigger, then **Done**. The new-hire contract is signed with the right trigger as normal.
+On the **main menu**, **pause menu**, **robot control menus**, **research machine menu** and **Leviathan cargo menu**, point the laser and pull the **right trigger**. Pointing at a text box (world name, crew search, host password) opens a VR keyboard: point at keys and pull the trigger, then **Done**. The new-hire contract is signed with the right trigger as normal.
 
 In a vehicle with a driver's seat view, **click the right stick** to swap between the seat and the chase view.
 

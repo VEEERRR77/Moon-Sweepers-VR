@@ -17,7 +17,7 @@ namespace MoonXrStarter
     public class Plugin : BasePlugin
     {
         /// <summary>The mod's version; keep in step with the GitHub release tag (v1.5.3 etc.).</summary>
-        internal const string Version = "1.7.1";
+        internal const string Version = "1.7.2";
         internal static BepInEx.Configuration.ConfigEntry<bool> CheckForUpdates;
         internal static BepInEx.Configuration.ConfigEntry<float> BuildMenuWidth, GarageMenuDistance, GarageMenuSize;
         internal static BepInEx.Configuration.ConfigEntry<float> ResearchMenuSize, ResearchMenuDistance, RobotMenuSize, RobotMenuDistance;
@@ -182,7 +182,7 @@ namespace MoonXrStarter
             VehicleEyeForward = Config.Bind("VR UI", "Vehicle Eye Forward", 0.3f, "Driver's seat view: move your eyes forward (+) / back (-) from the seat, in metres.");
             var vehVer = Config.Bind("VR UI", "Vehicle View Version", 0, "Internal: used to update old defaults. Leave alone.");
             if (vehVer.Value < 1) { VehicleEyeForward.Value = 0.3f; vehVer.Value = 1; }   // about a foot forward, clear of your own head
-            LaserClickMenus = Config.Bind("Motion Controls", "Laser Click Menus", "Main menu, Pause menu, Leviathan cargo, Research lab", "Menus (canvas names, comma-separated) you can point at with the laser and press with the right trigger.");
+            LaserClickMenus = Config.Bind("Motion Controls", "Laser Click Menus", "Main menu, Pause menu, Leviathan cargo, Research lab, Robot menus", "Menus (canvas names, comma-separated; 'Robot menus' = all the robot screens) you can point at with the laser and press with the right trigger.");
             // The new-hire contract must stay on the game's own controls (signing it needs them).
             if (LaserClickMenus.Value.IndexOf("New hire", StringComparison.OrdinalIgnoreCase) >= 0)
             {
@@ -202,6 +202,12 @@ namespace MoonXrStarter
                 if (LaserClickMenus.Value.IndexOf("Pause menu", StringComparison.OrdinalIgnoreCase) < 0)
                     LaserClickMenus.Value = LaserClickMenus.Value.Trim().Length == 0 ? "Pause menu" : LaserClickMenus.Value.TrimEnd(' ', ',') + ", Pause menu";
                 laserVer.Value = 2;
+            }
+            if (laserVer.Value < 3)
+            {
+                if (LaserClickMenus.Value.IndexOf("Robot menus", StringComparison.OrdinalIgnoreCase) < 0)
+                    LaserClickMenus.Value = LaserClickMenus.Value.Trim().Length == 0 ? "Robot menus" : LaserClickMenus.Value.TrimEnd(' ', ',') + ", Robot menus";
+                laserVer.Value = 3;
             }
             ResearchAimAssist = Config.Bind("Motion Controls", "Research Aim Assist", 8f, "Research machine: how many degrees off its intake you can point and still hit it (0 = off).");
             AimAssistVehicles = Config.Bind("Motion Controls", "Aim Assist Vehicles", "dirt bike", "Vehicles (part of the name, comma-separated) that are easier to point at to get on.");

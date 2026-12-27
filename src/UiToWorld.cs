@@ -188,6 +188,9 @@ namespace MoonXrStarter
 
         /// <summary>True while the Robot Control menu is on screen.</summary>
         internal static bool RobotMenuOpen;
+        /// <summary>The robot screen that's up (tablet, dock or customise; the front one), or null.</summary>
+        internal static Canvas RobotCanvas;
+        private const string RobotStyleName = "Robot appearance";
 
         // The Robot Control menu (also new in the December 2026 update): any screen with "robot" in
         // its name, except small prompts / pop-ups / read-outs, which stay where they are.
@@ -270,13 +273,21 @@ namespace MoonXrStarter
                     catch { }
                 }
                 ResearchOpen = research;
-                bool robot = false;
+                Canvas robot = null; bool styling = false;
                 foreach (var t in _tracked)
                 {
                     if (t.Canvas == null || !IsRobotMenu(t.Name)) continue;
-                    try { if (CanvasShowing(t.Canvas)) { robot = true; break; } } catch { }
+                    try
+                    {
+                        if (!CanvasShowing(t.Canvas)) continue;
+                        // The customise page opens over the tablet or dock screen, which stays up behind it.
+                        if (t.Name == RobotStyleName) { robot = t.Canvas; styling = true; }
+                        else if (!styling && (robot == null || t.Canvas.sortingOrder > robot.sortingOrder)) robot = t.Canvas;
+                    }
+                    catch { }
                 }
-                RobotMenuOpen = robot;
+                RobotCanvas = robot;
+                RobotMenuOpen = robot != null;
                 UpdateCheck.Tick(menu);
             }
             catch (Exception e)
@@ -323,6 +334,7 @@ namespace MoonXrStarter
                 Plugin.L.LogInfo($"UI: moved canvas '{c.gameObject.name}' (sort {c.sortingOrder}) into VR");
                 if (IsResearchMenu(c.gameObject.name)) Plugin.L.LogInfo($"UI: '{c.gameObject.name}' is the research menu (smaller, further back)");
                 if (IsRobotMenu(c.gameObject.name)) Plugin.L.LogInfo($"UI: '{c.gameObject.name}' is the Robot Control menu (smaller, further back)");
+                if (c.gameObject.name == RobotStyleName) c.sortingOrder += 5;   // same as the tablet's in the game: draw it in front
                 HeadTracking.NoteCanvas(c);
                 if (Plugin.UiLogElements.Value) LogLargeElements(c);
             }
